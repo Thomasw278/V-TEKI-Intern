@@ -59,7 +59,21 @@ def _txt(fields: dict, key: str) -> str:
 
 
 # kata pada kolom "penggunaan" BBM yang menandai alat bergerak (di luar batas instalasi CBAM)
-MOBILE_WORDS = ("kendaraan", "truk", "truck", "mobil", "motor", "alat berat", "excavator", "loader", "traktor", "angkut", "dump")
+MOBILE_WORDS = ("kendaraan", "truk", "truck", "mobil", "motor", "alat berat", "excavator", "loader", "traktor", "angkut", "dump",
+                "transport", "armada", "pick up", "pickup", "forklift", "dozer", "grader", "kapal", "speedboat", "perahu",
+                "tongkang", "bus")
+# sumber stasioner di kebun (genset kantor afdeling, pompa kebun) juga di luar instalasi pabrik
+FIELD_WORDS = re.compile(r"\b(?:kebun|afdeling|estate|divisi\s*kebun|emplasemen\s*kebun)\b", re.I)
+MILL_WORDS = re.compile(r"\b(?:pabrik|pks|mill|boiler|kernel|press|sterilizer|klarifikasi)\b", re.I)
+
+
+def outside_installation(usage: str) -> bool:
+    """BBM di luar batas instalasi CBAM (pabrik): alat bergerak, atau sumber yang berada di kebun.
+    Penggunaan kosong dianggap di dalam pabrik (konservatif: emisinya ikut dihitung)."""
+    u = (usage or "").lower()
+    if any(k in u for k in MOBILE_WORDS):
+        return True
+    return bool(FIELD_WORDS.search(u)) and not MILL_WORDS.search(u)
 
 
 def build_activity(
@@ -93,10 +107,9 @@ def build_activity(
         vol = _num(it, "volume_l")
         if vol > 0:
             ft = _txt(it, "fuel_type") or "solar"
-            use = (_txt(it, "usage") or "").lower()
-            mobile = any(k in use for k in MOBILE_WORDS)
+            mobile = outside_installation(_txt(it, "usage"))
             act.fuels.append(FuelEntry(ft, vol, mobile))
-            trace("bbm", f"Volume {ft}", vol, "L", x, i, "alat bergerak" if mobile else "")
+            trace("bbm", f"Volume {ft}", vol, "L", x, i, "di luar batas instalasi CBAM" if mobile else "")
 
     # Listrik
     for x, i, it in rows("listrik"):

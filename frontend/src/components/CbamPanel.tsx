@@ -75,6 +75,12 @@ export function CbamPanel({ cbam, footprint }: { cbam: CbamResult; footprint: nu
         </table>
       </div>
 
+      {!!cbam.warnings?.length && (
+        <ul className="cb-notes cb-warn" role="alert">
+          {cbam.warnings.map((w) => <li key={w}>{w}</li>)}
+        </ul>
+      )}
+
       <ul className="cb-notes">
         <li>{t("Produk sawit (CPO/PKO) tidak tercantum di Annex I CBAM. Angka ini adalah pembanding bila metodologi CBAM dipakai sebagai acuan.",
           "Palm products (CPO/PKO) are not listed in CBAM Annex I. These figures are a comparison when the CBAM methodology is used as a reference.")}</li>

@@ -1,4 +1,4 @@
-import type { ReactNode, SVGProps } from "react";
+import { useId, type ReactNode, type SVGProps } from "react";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -61,7 +61,12 @@ export const IconSeal = (p: P) => <Base {...p}><circle cx="12" cy="9.5" r="5.5" 
 export const IconGlobe = (p: P) => <Base {...p}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" /></Base>;
 
 /* ------------------------------------------------------------------ Logo & Brand Mark */
+/* daun di dalam "lensa" pemindai: badge hijau hutan, daun limau, cincin putus-putus */
 export function LogoMark({ size = 28, className = "", ...rest }: SVGProps<SVGSVGElement> & { size?: number }) {
+  // id gradien harus unik per instans, dan aman dipakai di url(#...)
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const bg = `lm-bg-${uid}`;
+  const leaf = `lm-leaf-${uid}`;
   return (
     <svg
       width={size}
@@ -73,17 +78,28 @@ export function LogoMark({ size = 28, className = "", ...rest }: SVGProps<SVGSVG
       aria-hidden="true"
       {...rest}
     >
-      <g className="scanner-brackets" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M 4 10.5 V 5.5 A 1.5 1.5 0 0 1 5.5 4 H 10.5" />
-        <path d="M 21.5 4 H 26.5 A 1.5 1.5 0 0 1 28 5.5 V 10.5" />
-        <path d="M 4 21.5 V 26.5 A 1.5 1.5 0 0 0 5.5 28 H 10.5" />
-        <path d="M 21.5 28 H 26.5 A 1.5 1.5 0 0 0 28 26.5 V 21.5" />
+      <defs>
+        <linearGradient id={bg} x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#1f7a50" />
+          <stop offset="1" stopColor="#0e2c1f" />
+        </linearGradient>
+        <linearGradient id={leaf} x1="9" y1="24" x2="24" y2="7" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#6fcf73" />
+          <stop offset="1" stopColor="#d9f77a" />
+        </linearGradient>
+      </defs>
+      <rect x="1" y="1" width="30" height="30" rx="9" fill={`url(#${bg})`} />
+      <rect x="1.5" y="1.5" width="29" height="29" rx="8.5" stroke="#fff" strokeOpacity={0.1} strokeWidth={0.8} />
+      <circle className="lens-ring" cx="16" cy="16" r="10.5" stroke="#c8f05a" strokeOpacity={0.3} strokeWidth={1} strokeDasharray="2.2 2.4" />
+      <g className="leaf">
+        <path d="M8.8 23.2C7.6 14.4 13.2 8.2 24.2 7.8c.5 10.6-5.8 16.4-15.4 15.4z" fill={`url(#${leaf})`} />
+        <path d="M7.2 24.8 9.6 22.4" stroke="#c8f05a" strokeWidth={1.6} strokeLinecap="round" />
+        <g stroke="#0e2c1f" strokeLinecap="round" strokeLinejoin="round" strokeOpacity={0.7}>
+          <path d="M9.6 22.4 20.6 11.4" strokeWidth={1.15} />
+          <path d="M13.4 18.6 13 15M13.4 18.6l3.6.4M16.9 15.1l-.3-2.9M16.9 15.1l2.9.3" strokeWidth={0.9} />
+        </g>
       </g>
-      <g className="topo-contours" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M 8 11.5 C 12 9.5 18 13.5 24 10.5" strokeWidth={1.5} opacity={0.65} />
-        <path d="M 8 16 C 13 13.5 17 18.5 24 15.5" strokeWidth={1.9} opacity={0.95} />
-        <path d="M 8 20.5 C 13.5 18 18.5 23 24 21" strokeWidth={1.5} opacity={0.7} />
-      </g>
+      <circle cx="23.6" cy="23.6" r="1.6" fill="#c8f05a" />
     </svg>
   );
 }

@@ -27,15 +27,64 @@ from functools import lru_cache
 from .catalog import DOC_TYPE_BY_CODE, DOC_TYPES
 from .layout import DocLayout, Line, Page, Segment, Word, layout_from_text
 from .rules import (
-    ID_CONTEXT_RE, MONEY_BEFORE_RE, MONEY_HEADER_RE, MONTH_NAME_RE, MONTHS, N_STANDARD, NPK_GRADE_RE, RATE_AFTER_RE,
+    ADDITIVE, ID_CONTEXT_RE, MONEY_BEFORE_RE, MONEY_HEADER_RE, MONTH_NAME_RE, MONTHS, N_STANDARD, NPK_GRADE_RE, RATE_AFTER_RE,
     RULES, SKIP_ROW_RE, TARGET, TOTAL_RE, TOTAL_WORD_RE, UNIT_ONLY_RE, UNIT_RE, Rule, TypeRules, product_rule, unit_info,
 )
 
 # ====================================================================== angka
-def parse_number(raw: str) -> Decimal | None:
+_ID_SIGNS = re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3}){2,}(?![\d.]|,\d{3})|\d,\d{1,2}(?![\d.,])|\d{1,3}(?:\.\d{3})+,\d|(?<![\d.,])0,\d")
+_EN_SIGNS = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3}){2,}(?![\d,]|\.\d{3})|\d\.\d{1,2}(?![\d.,])|\d{1,3}(?:,\d{3})+\.\d|(?<![\d.,])0\.\d")
+
+
+def number_style(text: str) -> str | None:
+    """Gaya angka dokumen dari angka yang tidak ambigu: "id" (1.234,5) atau "en" (1,234.5).
+
+    Dipakai untuk memutus angka ambigu seperti "10,339" (Indonesia: 10,339; Inggris: 10339).
+    Tanggal (12.03.2026) dan jam disingkirkan dulu supaya tidak dihitung sebagai tanda desimal.
+    """
+    t = re.sub(r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{1,2}[.:]\d{2}(?::\d{2})?\s*(?:wib|wita|wit)\b", " ", text or "", flags=re.I)
+    n_id, n_en = len(_ID_SIGNS.findall(t)), len(_EN_SIGNS.findall(t))
+    if n_id > n_en * 1.5:
+        return "id"
+    if n_en > n_id * 1.5:
+        return "en"
+    # tidak ada angka penentu: ikuti bahasa dokumen (EYD: koma = desimal, titik = ribuan)
+    low = t.lower()
+    w_id = len(_ID_WORDS.findall(low))
+    w_en = len(_EN_WORDS.findall(low))
+    if w_id >= 3 and w_id > w_en * 1.5:
+        return "id"
+    if w_en >= 3 and w_en > w_id * 1.5:
+        return "en"
+    return None
+
+
+_ID_WORDS = re.compile(r"\b(?:dan|yang|dengan|untuk|dari|jumlah|bulan|tanggal|nomor|tahun|limbah|pemakaian|keterangan|"
+                       r"bahan|bakar|pupuk|luas|jenis|sumber|pengelolaan|pengolahan|rekap|laporan|catatan|berat|"
+                       r"neraca|triwulan|pabrik|kebun|blok|harga|bayar|kepada|surat|oleh)\b")
+_EN_WORDS = re.compile(r"\b(?:the|and|of|for|with|from|amount|month|date|number|year|waste|usage|consumption|total|"
+                       r"invoice|period|billing|customer|quantity|weight|report|due|paid|to)\b")
+
+
+def _style_text(layout: DocLayout) -> str:
+    """Teks untuk menebak gaya angka. Sel angka asli spreadsheet ("4.2", "16000") sudah kanonik — ditulis
+    oleh pembaca, bukan oleh pembuat dokumen — jadi tidak dipakai sebagai bukti gaya."""
+    out = []
+    for p in layout.pages:
+        for ln in p.lines:
+            segs = [sg.text for sg in ln.segments]
+            if p.kind == "sheet":
+                segs = [t for t in segs if not re.fullmatch(r"-?\d+(?:\.\d+)?%?", t.strip())]
+            out.append("   ".join(segs))
+    return "\n".join(out)
+
+
+def parse_number(raw: str, style: str | None = None) -> Decimal | None:
     """Angka gaya Indonesia/Inggris → Decimal.
 
     1.533.400 → 1533400 · 16.000,50 → 16000.50 · 1,533,400.5 → 1533400.5 · 0,72 → 0.72
+    Ambigu (satu pemisah + tepat 3 digit): "10,339" / "2.198" mengikuti `style` dokumen; tanpa gaya
+    yang jelas dianggap pemisah ribuan.
     """
     s = (raw or "").strip().replace(" ", "").replace(" ", "")
     s = re.sub(r",-$", "", s)
@@ -51,13 +100,14 @@ def parse_number(raw: str) -> Decimal | None:
                 s = s.replace(",", "")
         elif has_comma:
             parts = s.split(",")
-            if len(parts) > 2 or (len(parts) == 2 and len(parts[1]) == 3 and len(parts[0]) <= 3 and parts[0] not in ("0", "")):
+            if len(parts) > 2 or (len(parts) == 2 and len(parts[1]) == 3 and len(parts[0]) <= 3
+                                  and parts[0] not in ("0", "") and style != "id"):
                 s = s.replace(",", "")
             else:
                 s = s.replace(",", ".")
         elif has_dot:
             parts = s.split(".")
-            if len(parts) > 2 or (len(parts) == 2 and len(parts[1]) == 3 and parts[0] not in ("0", "")):
+            if len(parts) > 2 or (len(parts) == 2 and len(parts[1]) == 3 and parts[0] not in ("0", "") and style != "en"):
                 s = s.replace(".", "")
         return Decimal(s)
     except InvalidOperation:
@@ -72,6 +122,10 @@ def fix_ocr_token(tok: str) -> str:
     core = tok.rstrip(".,:;")
     if re.fullmatch(r"[BbSs]\d{2}", core):
         return tok  # B40, S35: kode campuran biodiesel, bukan angka
+    m = re.fullmatch(r"([A-Z]{1,2}?)([\dO]{1,4}[A-Z]?)", core)
+    if m and any(c.isdigit() for c in m.group(2)):
+        # kode blok/afdeling (D03, B07, AB12): huruf depan tetap huruf, hanya O di bagian angka → 0
+        return m.group(1) + m.group(2).replace("O", "0") + tok[len(core):]
     if len(core) >= 2 and re.fullmatch(r"[\dOoDIl|SB.,]+", core):
         digits = sum(c.isdigit() for c in core)
         if digits >= 2 and digits >= len(core) * 0.5:
@@ -128,6 +182,7 @@ class View:
     spans: list[tuple[int, int, Word, int]]       # (start, end, word, segment)
     seg_spans: list[tuple[int, int]]
     nums: list[Num] = field(default_factory=list)
+    style: str | None = None
 
     @property
     def kind(self) -> str:
@@ -151,7 +206,7 @@ class View:
         return seg.x0, seg.x1
 
 
-def _build_view(page: Page, line: Line) -> View:
+def _build_view(page: Page, line: Line, style: str | None = None) -> View:
     parts: list[str] = []
     spans = []
     seg_spans = []
@@ -171,7 +226,7 @@ def _build_view(page: Page, line: Line) -> View:
             pos += len(t)
         seg_spans.append((s0, pos))
     text = "".join(parts)
-    v = View(page, line, text, text.lower(), spans, seg_spans)
+    v = View(page, line, text, text.lower(), spans, seg_spans, style=style)
     v.nums = _find_numbers(v)
     return v
 
@@ -199,7 +254,7 @@ def _find_numbers(v: View) -> list[Num]:
         if re.match(r"[-/]\d", nxt) or (nxt[:1].isalpha() and not UNIT_RE.match(v.text[b:b + 12])):
             # kode / rentang / tanggal (mis. 15-15-6-4, 12AB)
             continue
-        value = parse_number(m.group(0))
+        value = parse_number(m.group(0), v.style)
         if value is None:
             continue
         rest = v.text[b:b + 24]
@@ -214,8 +269,12 @@ def _find_numbers(v: View) -> list[Num]:
         money = bool(MONEY_BEFORE_RE.search(v.text[max(0, a - 6):a])) or v.text[b:b + 2] == ",-"
         rate = bool(RATE_AFTER_RE.match(v.text[uend:uend + 10]))
         seg = v.seg_at(a)
-        year_ctx = bool(re.search(r"(tahun|th\.?|thn|periode|year|selama|sejak|hingga|sampai|s/d|semester|triwulan|tw|"
-                                  r"q[1-4]|fy|anggaran|budget|desember|januari)\W{0,3}$", v.low[max(0, a - 14):a]))
+        # angka berbentuk tahun (2026) setelah "tahun/periode/Januari" adalah tahun, bukan kuantitas;
+        # angka lain ("Januari   21.704" di tabel bulanan) tetap kuantitas
+        year_like = value == value.to_integral() and 1900 <= value <= 2100 and not re.search(r"[.,]", m.group(0))
+        year_ctx = year_like and bool(re.search(r"(tahun|th\.?|thn|periode|year|selama|sejak|hingga|sampai|s/d|semester|"
+                                                r"triwulan|tw|q[1-4]|fy|anggaran|budget|" + MONTH_NAME_RE + r")\W{0,3}$",
+                                                v.low[max(0, a - 14):a]))
         out.append(Num(a, b, m.group(0), value, unit_text, dim, factor, uend, money, rate, seg, v.words_in(a, uend), year_ctx))
     return out
 
@@ -414,7 +473,8 @@ class Extractor:
         self.layout = layout
         self.tr = tr
         self.rules: list[Rule] = list(tr.rules) + list(extra_rules or [])
-        self.pages: list[list[View]] = [[_build_view(p, ln) for ln in p.lines] for p in layout.pages]
+        self.style = number_style(_style_text(layout))
+        self.pages: list[list[View]] = [[_build_view(p, ln, self.style) for ln in p.lines] for p in layout.pages]
         self.notes: list[str] = []
         anchors_all = tuple(a for r in self.rules for a in r.anchors)
         self._any_anchor = _rx(anchors_all)
@@ -498,7 +558,7 @@ class Extractor:
                                             break
                 # SATUAN (tanpa label)
                 want = TARGET.get(rule.unit)
-                if want and rule.primary:
+                if want and (rule.primary or rule.free_unit):
                     for n in v.nums:
                         if n.unit_dim == want[0] and not n.money and not n.rate:
                             if other and other.search(v.low) and not (strong and strong.search(v.low)):
@@ -521,10 +581,17 @@ class Extractor:
                     cols = [i for i in range(len(h.line.segments)) if col_rx.search(h.seg_text(i).lower())]
                     if not cols:
                         continue
-                    centers = [s.cx for s in h.line.segments]
+                    bands = self._column_bands(h)
                     for n in v.nums:
-                        cx = (n.words[0].x0 + n.words[-1].x1) / 2 if n.words else 0
-                        nearest = min(range(len(centers)), key=lambda i: abs(centers[i] - cx))
+                        if not n.words:
+                            continue
+                        x0, x1 = n.words[0].x0, n.words[-1].x1
+                        cx = (x0 + x1) / 2
+                        # kolom = rentang yang memuat angka (batas garis sel bila ada), baru jarak terdekat
+                        nearest = min(range(len(bands)), key=lambda i: (
+                            0 if bands[i][0] - 1 <= cx <= bands[i][1] + 1 else 1,
+                            -max(0.0, min(bands[i][1], x1) - max(bands[i][0], x0)),
+                            abs((bands[i][0] + bands[i][1]) / 2 - cx)))
                         if nearest in cols:
                             row_unit = next((unit_info(v.seg_text(i)) for i in range(len(v.line.segments))
                                              if UNIT_ONLY_RE.match(v.seg_text(i).strip())), None)
@@ -728,6 +795,8 @@ class Extractor:
             st = v.seg_text(si).lower()
             if sum(c.isdigit() for c in st) > len(st) * 0.4 or len(st) > 60:
                 continue
+            if self._is_value(st):
+                continue  # "Biosolar B40", "Urea", "Gambut" adalah isi sel, bukan judul kolom
             for rule in self.rules:
                 if rule.row_label:
                     # mis. kolom "COD Inlet (mg/L)" pada tabel log bulanan
@@ -764,6 +833,15 @@ class Extractor:
             out[cols[0]] = k
         return out
 
+    def _is_value(self, cell: str) -> bool:
+        cell = cell.strip()
+        for r in self.rules:
+            if r.kind == "enum" and r.values:
+                m = re.search(r.values, cell, re.I)
+                if m and len(m.group(0)) >= len(cell) * 0.6:
+                    return True
+        return False
+
     def _merged_header(self, views: list[View], li: int) -> tuple[View, int]:
         """Kepala tabel bertingkat → satu kepala virtual.
 
@@ -795,7 +873,7 @@ class Extractor:
             return h, li
         cols.sort(key=lambda c: min(w.x0 for w in c))
         segs = [Segment(self._rejoin(sorted(c, key=lambda w: (round(w.y0 / lh), w.x0)), lh)) for c in cols]
-        return _build_view(h.page, Line(h.line.page, h.line.index, segs)), last
+        return _build_view(h.page, Line(h.line.page, h.line.index, segs), self.style), last
 
     def _rejoin(self, words: list[Word], lh: float) -> list[Word]:
         """Kata judul yang terbelah di kolom sempit ("Kuanti" / "tas") disambung kembali, tetapi hanya bila
@@ -815,6 +893,32 @@ class Extractor:
             out.append(w)
         return out
 
+    def _column_bands(self, h: View) -> list[tuple[float, float]]:
+        """Rentang x tiap kolom. Bila tabel bergaris, kolom = ruang di antara dua garis sel yang mengapit judul
+        kolom (angka rata kanan di kolom lebar tetap masuk kolomnya, walau jauh dari teks judul)."""
+        heads = [(sg.x0, sg.x1) for sg in h.line.segments]
+        rules = h.page.rules
+        if not rules or h.kind == "sheet":
+            return heads
+        cy = (h.line.y0 + h.line.y1) / 2
+        xs = sorted({round(x, 1) for x, a, b in rules if a - 2 <= cy <= b + 2})
+        if len(xs) < 2:
+            return heads
+        out = []
+        real = []  # judul sungguhan; bintik OCR ("1", "|") di baris judul tidak ikut menentukan kolom
+        for si, (x0, x1) in enumerate(heads):
+            left = max((x for x in xs if x <= x0 + 1), default=None)
+            right = min((x for x in xs if x >= x1 - 1), default=None)
+            out.append((left, right) if left is not None and right is not None else (x0, x1))
+            if re.search(r"[A-Za-z]{2,}", h.seg_text(si)):
+                real.append(out[-1])
+            else:
+                out[-1] = (x0, x1)
+        # dua judul di antara garis yang sama (garis tidak terdeteksi) → kembali ke rentang teks judul
+        if len(set(real)) < len(real):
+            return heads
+        return out
+
     def _table_at(self, views: list[View], li: int) -> dict | None:
         h, head_end = self._merged_header(views, li)
         if len(h.line.segments) < 2:
@@ -830,7 +934,7 @@ class Extractor:
             return None
         if len(mapping) < 2 and len(h.line.segments) < 3:
             return None
-        heads = [(sg.x0, sg.x1) for sg in h.line.segments]
+        heads = self._column_bands(h)
         units: dict[int, tuple[str, Decimal, str] | None] = {si: _inherited_unit(h.seg_text(si)) for si in range(len(heads))}
         unit_col = next((si for si in range(len(heads)) if re.fullmatch(r"\s*(satuan|unit|uom|sat\.?)\s*", h.seg_text(si).lower())), None)
         kind = h.kind
@@ -911,6 +1015,7 @@ class Extractor:
             prim = self.tr.primary
             if prim and prim.key in mapping.values() and prim.key not in item:
                 continue
+            self._row_enum(item, r)
             if item:
                 rows.append(item)
                 row_views.append(j)
@@ -918,8 +1023,36 @@ class Extractor:
             self._attach_wrapped(views, rows, row_views, loose, text_cols, mapping, band, len(heads), h)
         if not rows or (len(rows) == 1 and len(rows[0]) < 2):
             return None
+        if self._label_column(rows, text_cols, mapping):
+            return None
         score = len(mapping) + 0.5 * len(rows) + (1 if self.tr.primary and self.tr.primary.key in mapping.values() else 0)
         return {"mapping": mapping, "rows": rows, "totals": totals, "score": score, "head": head_norm}
+
+    def _row_enum(self, item: dict[str, FieldResult], r: View) -> None:
+        """Tabel tanpa kolom jenis (mis. kolom "Product" tak dikenal): jenis dicari di teks baris itu sendiri,
+        bukan disalin dari bagian lain dokumen (tiap baris bisa berbeda jenis: Urea, MOP, NPK)."""
+        key = self.tr.item_enum
+        rule = self.tr.get(key) if key else None
+        if not rule or key in item or not rule.values:
+            return
+        m = re.search(rule.values, r.text, re.I)
+        if m:
+            item[key] = FieldResult(key, re.sub(r"\s+", " ", m.group(0)).strip(), "", 0.86, r.text[:220], r.page.number,
+                                    self.layout.bbox(r.page.number, r.words_in(m.start(), m.end())), "baris tabel")
+
+    def _label_column(self, rows: list[dict[str, FieldResult]], text_cols: list[int], mapping: dict[int, str]) -> bool:
+        """Kolom teks yang isinya label field lain ("Konsumsi BBM", "Jarak tempuh", "Kuantitas dikirim") berarti
+        blok label–nilai, bukan tabel: setiap baris punya arti sendiri dan tidak boleh jadi item terpisah."""
+        others = [r for r in self.rules if r.kind == "number"]
+        for si in text_cols:
+            key = mapping[si]
+            vals = [it[key].value.lower() for it in rows if key in it]
+            if len(vals) < 2:
+                continue
+            hits = sum(1 for v in vals if any((rx := _rx(r.anchors)) and rx.search(v) for r in others))
+            if hits >= max(2, len(vals) * 0.5):
+                return True
+        return False
 
     def _row_item(self, mapping, r: View, cells, units, unit_col, h: View) -> dict[str, FieldResult]:
         item: dict[str, FieldResult] = {}
@@ -988,6 +1121,11 @@ class Extractor:
     def _cells(self, v: View, band, n: int) -> list[tuple[str, list[Word]]]:
         """Tetapkan setiap segmen baris ke kolom judul; segmen berisi ≥2 angka dipecah per kata."""
         cells: list[list[tuple[int, Word, str]]] = [[] for _ in range(n)]
+        if v.kind == "text" and len(v.line.segments) == n > 1:
+            # teks berpemisah TAB/spasi: posisi karakter sering tidak rata dengan judul, urutan sel yang dipakai
+            for s, e, w, sg in v.spans:
+                cells[sg].append((s, w, v.text[s:e]))
+            return [(" ".join(t for _, _, t in c), [w for _, w, _ in c]) for c in cells]
         for si, seg in enumerate(v.line.segments):
             toks = [(s, w, v.text[s:e]) for s, e, w, sg in v.spans if sg == si]
             numeric = [t for t in toks if re.fullmatch(r"[\d.,]+", t[2])]
@@ -1113,6 +1251,13 @@ class Extractor:
                     continue  # kolomnya ada di tabel tetapi sel kosong → jangan diisi dari bagian lain
                 if key in ROW_IDENTITY and len(items) > 1:
                     continue  # satu kode blok/bulan untuk banyak baris pasti salah; biarkan kosong untuk diisi manual
+                if key == self.tr.item_enum and len(items) > 1 and self._distinct_enums(rule) > 1:
+                    continue  # dokumen menyebut beberapa jenis: satu jenis untuk semua baris pasti salah
+                if key in ADDITIVE and len(items) > 1:
+                    # kuantitas tingkat dokumen (biasanya baris TOTAL) disalin ke n baris = terhitung n kali
+                    notes.append(f"{field_label(self.tr.code, key)}: angka {_fmt_id(Decimal(fr.value))} di luar tabel tidak dibagikan ke "
+                                 f"{len(items)} baris. Isi manual bila memang milik baris tertentu.")
+                    continue
                 for it in items:
                     if key not in it:
                         it[key] = FieldResult(fr.key, fr.value, fr.unit, round(fr.confidence * 0.92, 2), fr.snippet, fr.page,
@@ -1132,6 +1277,10 @@ class Extractor:
         self._post(items, notes)
         meta = document_meta(self.layout)
         return ExtractionResult(items, notes, meta, mode)
+
+    def _distinct_enums(self, rule: Rule) -> int:
+        rx = re.compile(rule.values, re.I)
+        return len({re.sub(r"\W+", "", m.group(0).lower()) for m in rx.finditer(self.layout.text)})
 
     def _collapse(self, rows: list[dict[str, FieldResult]], totals: dict[str, Decimal]) -> tuple[list, str]:
         """Blok dalam satu dokumen (LWBP + WBP) → satu item; total dokumen dipakai bila tersedia."""
@@ -1164,6 +1313,10 @@ class Extractor:
             tr = it.get("treatment")
             if tr and re.fullmatch(r"pengumpul(?:an)?(?:\s*berizin)?", tr.value.strip(), re.I):
                 tr.value = "Diserahkan ke pengumpul berizin"
+        for it in items:
+            bl = it.get("block")
+            if bl:
+                bl.value = re.sub(r"(?<=[A-Z])O(?=\d)|(?<=\d)O", "0", bl.value.upper().replace(" ", ""))
         for it in items:
             ft = it.get("fuel_type")
             if ft:
@@ -1221,32 +1374,86 @@ def extract(layout: DocLayout, type_code: str, products: list[tuple[str, str]] |
 
 
 # ====================================================================== klasifikasi
-def classify_ranked(text: str, filename: str = "") -> list[tuple[str, float]]:
-    name = filename.lower().replace("_", " ").replace("-", " ")
+@lru_cache(maxsize=1024)
+def _hint_rx(pat: str) -> re.Pattern:
+    # batas kata di depan: "luas" tidak boleh cocok di dalam "evaluasi"
+    return re.compile(r"(?<![a-z0-9])(?:" + pat + ")", re.I)
+
+
+MIN_CONTENT_SCORE = 2.0      # di bawah ini isi dokumen tidak cukup menunjukkan kategori mana pun
+UNREADABLE_CHARS = 40        # teks sependek ini = isi tidak terbaca → nama berkas jadi satu-satunya petunjuk
+NAME_WEIGHT, NAME_CAP = 0.35, 2.0
+
+
+def content_scores(text: str, title: str = "") -> dict[str, float]:
+    """Skor tiap kategori dari ISI dokumen saja. Kata di judul (baris-baris awal) dihitung dua kali."""
     body = (text or "").lower()
+    head = (title or "").lower()
     scores: dict[str, float] = {}
     for code, tr in RULES.items():
         s = 0.0
         for pat, w in tr.hints:
-            n_body = len(re.findall(pat, body))
-            if n_body:
-                s += w * (1 + min(n_body - 1, 4) * 0.25)
-            if re.search(pat, name):
-                s += w * 1.2
-        dt = DOC_TYPE_BY_CODE.get(code)
-        for kw in dt.keywords if dt else ():
-            if re.search(r"\b" + re.escape(kw) + r"\b", name):
-                s += 0.8
+            rx = _hint_rx(pat)
+            n = len(rx.findall(body))
+            if n:
+                s += w * (1 + min(n - 1, 4) * 0.25)
+                if head and rx.search(head):
+                    s += w
         if s:
             scores[code] = s
+    return scores
+
+
+def name_scores(filename: str) -> dict[str, float]:
+    """Petunjuk dari nama berkas: bobot kecil dan dibatasi, hanya pemecah seri."""
+    name = re.sub(r"\.[a-z0-9]{2,5}$", "", (filename or "").lower()).replace("_", " ").replace("-", " ")
+    scores: dict[str, float] = {}
+    for code, tr in RULES.items():
+        s = sum(w for pat, w in tr.hints if _hint_rx(pat).search(name))
+        dt = DOC_TYPE_BY_CODE.get(code)
+        s += sum(0.8 for kw in (dt.keywords if dt else ()) if re.search(r"\b" + re.escape(kw) + r"\b", name))
+        if s:
+            scores[code] = min(s * NAME_WEIGHT, NAME_CAP)
+    return scores
+
+
+def classify_ranked(text: str, filename: str = "", title: str = "") -> list[tuple[str, float]]:
+    """Kategori menurut isi dokumen; nama berkas hanya menggeser sedikit bila isinya seimbang.
+
+    Mengembalikan daftar kosong bila isi terbaca tetapi tidak menunjukkan kategori apa pun
+    (mis. surat undangan), supaya dokumen tidak dimasukkan ke kategori yang salah.
+    """
+    content = content_scores(text, title)
+    names = name_scores(filename)
+    readable = len(re.sub(r"\s+", "", text or "")) >= UNREADABLE_CHARS
+    best_content = max(content.values(), default=0.0)
+    if readable and best_content < MIN_CONTENT_SCORE:
+        return []
+    if not readable and not content:
+        # isi tidak terbaca (foto gelap, scan kosong): tebak dari nama berkas dengan keyakinan rendah
+        ranked = sorted(names.items(), key=lambda kv: kv[1], reverse=True)
+        return [(c, round(min(0.45, 0.2 + 0.1 * s), 2)) for c, s in ranked]
+    scores = {c: content.get(c, 0.0) + names.get(c, 0.0) for c in set(content) | set(names)}
+    ranked = sorted(scores.items(), key=lambda kv: (kv[1], content.get(kv[0], 0.0)), reverse=True)
     total = sum(scores.values()) or 1
-    ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
     out = []
     for i, (code, s) in enumerate(ranked):
-        margin = (s - ranked[1][1]) / s if i == 0 and len(ranked) > 1 else 1.0
-        conf = min(0.99, 0.45 + 0.08 * s) * (0.75 + 0.25 * min(1.0, margin * 2)) if i == 0 else s / total
+        if i == 0:
+            c = content.get(code, 0.0)
+            second = ranked[1][1] if len(ranked) > 1 else 0.0
+            margin = (s - second) / s if s else 0.0
+            conf = min(0.99, 0.5 + 0.06 * c) * (0.7 + 0.3 * min(1.0, margin * 2))
+        else:
+            conf = s / total
         out.append((code, round(conf, 2)))
     return out
+
+
+def layout_title(layout: DocLayout, n: int = 6) -> str:
+    """Baris-baris awal halaman pertama (kop + judul dokumen)."""
+    if not layout.pages:
+        return ""
+    return "\n".join(ln.text for ln in layout.pages[0].lines[:n])
 
 
 def classify(text: str, filename: str = "") -> tuple[str | None, float]:
@@ -1255,7 +1462,8 @@ def classify(text: str, filename: str = "") -> tuple[str | None, float]:
 
 
 def classify_layout(layout: DocLayout, filename: str = "") -> tuple[str | None, float]:
-    return classify(layout.text, filename)
+    r = classify_ranked(layout.text, filename, layout_title(layout))
+    return r[0] if r else (None, 0.0)
 
 
 # ====================================================================== metadata dokumen

@@ -12,8 +12,8 @@ setiap halaman), serta responsif untuk laptop dan ponsel.
 | --- | --- |
 | Backend API | Python 3.11+ · FastAPI · SQLAlchemy 2 · PyMySQL |
 | Database | MySQL 8 (atau MariaDB 10.5+ dari XAMPP/Laragon) |
-| Frontend | Next.js 15 (App Router) · React 19 · TypeScript · CSS murni tanpa pustaka UI |
-| Pembacaan dokumen | pdfplumber (posisi kata PDF) · Tesseract OCR + pelurusan halaman (scan/foto) · openpyxl (Excel) · CSV · DOCX · TXT |
+| Frontend | Next.js 15 (App Router) · React 19 · TypeScript · CSS|
+| Pembacaan dokumen | pdfplumber (posisi kata PDF) · Tesseract OCR + pelurusan halaman (scan/foto, termasuk HEIC iPhone) · openpyxl (XLSX) · xlrd (XLS lama) · CSV · DOCX · TXT |
 
 ---
 
@@ -24,8 +24,8 @@ Ada **tiga jenis akun**:
 | Akun | Cara dibuat | Yang bisa dilakukan |
 | --- | --- | --- |
 | **Perusahaan** | Mendaftar sendiri di halaman **Daftarkan perusahaan** (`/register`) dengan email perusahaan + kata sandi | Mengisi profil, fasilitas, produk, periode · mengunggah dokumen · memeriksa & mengoreksi hasil baca · **mengajukan** dokumen ke admin · menjalankan kalkulasi draf · mengunduh laporan |
-| **Admin peninjau** | Oleh **superadmin** di halaman **Admin peninjau** (`/superadmin/admin`) atau lewat `python -m app.cli create-admin` (tidak ada pendaftaran dari aplikasi) | Melihat portofolio semua perusahaan yang **ditugaskan** kepadanya · **menyetujui / mengembalikan** dokumen dengan catatan · mengoreksi angka saat meninjau · mengubah & menyetujui faktor emisi · **mengunci** periode · membuka revisi · membaca status kebutuhan perusahaan yang ditinjau |
-| **Superadmin** | **Hanya** lewat `python -m app.cli create-superadmin` (tidak bisa dibuat atau dipromosikan lewat API maupun halaman registrasi) | Mengelola **katalog dokumen** · mengatur dokumen **Wajib / Opsional / Tidak berlaku per perusahaan** · mengelola **profil kebutuhan** · memutus **permintaan pengecualian** · membuat / menonaktifkan admin & menugaskannya · melihat **log audit**. Superadmin **tidak** mengunggah atau menyetujui dokumen dan **tidak** mengubah angka emisi |
+| **Admin peninjau** | **Hanya** oleh **superadmin** di halaman **Admin peninjau** (`/superadmin/admin`). | Melihat portofolio semua perusahaan yang **ditugaskan** kepadanya · **menyetujui / mengembalikan** dokumen dengan catatan · mengoreksi angka saat meninjau · mengubah & menyetujui faktor emisi · **mengunci** periode · membuka revisi · membaca status kebutuhan perusahaan yang ditinjau |
+| **Superadmin** | **Hanya** lewat `python -m app.cli create-superadmin`  | Mengelola **katalog dokumen** · mengatur dokumen **Wajib / Opsional / Tidak berlaku per perusahaan** · mengelola **profil kebutuhan** · memutus **permintaan pengecualian** · membuat / menonaktifkan admin & menugaskannya · melihat **log audit**. Superadmin **tidak** mengunggah atau menyetujui dokumen dan **tidak** mengubah angka emisi |
 
 - Satu admin dapat menangani **beberapa perusahaan** (tabel `admin_companies`).
 - Satu perusahaan dapat ditinjau oleh satu atau lebih admin.
@@ -97,14 +97,6 @@ dihapus; hanya status default-nya yang bisa diubah.
 ---
 
 ## 2. Kebutuhan perangkat lunak
-
-| Perangkat lunak | Versi | Catatan |
-| --- | --- | --- |
-| Python | 3.11 – 3.13 | Windows: centang **Add python.exe to PATH** saat instalasi |
-| Node.js | 20 LTS atau 22 LTS | sudah termasuk `npm` |
-| MySQL | 8.x | atau MariaDB dari **XAMPP / Laragon** |
-| Tesseract OCR | 5.x | opsional, hanya untuk dokumen hasil **scan/foto**. PDF digital, Excel, CSV, Word tetap terbaca tanpa Tesseract |
-
 ### Memasang Tesseract (untuk scan/foto)
 
 - **Windows**: unduh installer dari <https://github.com/UB-Mannheim/tesseract/wiki>, pilih juga bahasa
@@ -134,7 +126,7 @@ backend. Pengguna XAMPP: buka phpMyAdmin → tab **SQL** → tempel isi file lal
 cd backend
 python -m venv .venv
 
-# aktifkan virtual environment
+# Mengaktifkan Virtual Environment
 .venv\Scripts\activate          # Windows (PowerShell / CMD)
 source .venv/bin/activate       # macOS / Linux
 
@@ -163,11 +155,13 @@ npm run dev
 
 Buka <http://localhost:3000>. Mode produksi lokal: `npm run build` lalu `npm run start`.
 
-### 3.4 Membuat superadmin & admin peninjau
+### 3.4 Membuat superadmin, lalu admin peninjau
 
 Email dan kata sandi superadmin maupun admin **tidak** dikonfigurasi di `.env`. Keduanya disimpan sebagai
 baris di tabel `users` (`role = 'superadmin'` atau `'admin'`, `company_id = NULL`, kata sandi berupa hash
-bcrypt di `password_hash`). Jalankan dari folder `backend` dengan venv aktif:
+bcrypt di `password_hash`).
+
+**CLI hanya untuk superadmin.** Jalankan dari folder `backend` dengan venv aktif:
 
 ```bash
 # superadmin (pengelola sistem): HANYA bisa dibuat dari sini
@@ -175,40 +169,21 @@ python -m app.cli create-superadmin --email pengelola@karbonlens.id --name "Dewi
 python -m app.cli list-superadmins
 ```
 
-Superadmin masuk lewat halaman login yang sama dan diarahkan ke `/superadmin`. Dari sana superadmin bisa
-membuat admin peninjau dan menugaskannya ke perusahaan. Cara lewat CLI tetap tersedia:
-
 ```bash
-# 1. buat akun admin (kata sandi diketik tersembunyi, minimal 8 karakter)
-python -m app.cli create-admin --email rina@verifikator.id --name "Rina Kartikasari"
-
-# 2. lihat perusahaan yang sudah mendaftar
-python -m app.cli list-companies
-
-# 3. tugaskan admin ke perusahaan (pakai ID perusahaan atau email akun perusahaan)
-python -m app.cli assign --admin rina@verifikator.id --company 1
-python -m app.cli assign --admin rina@verifikator.id --company esg@kebunmitra.co.id
-
-# lainnya
-python -m app.cli list-admins                                   # admin & perusahaan yang ditinjau
-python -m app.cli unassign --admin rina@verifikator.id --company 1
-python -m app.cli set-password --email rina@verifikator.id      # atur ulang sandi (admin/perusahaan)
-python -m app.cli deactivate --email rina@verifikator.id        # nonaktifkan akun
-python -m app.cli activate   --email rina@verifikator.id
+# lainnya (khusus akun superadmin dan akun perusahaan)
+python -m app.cli set-password --email pengelola@karbonlens.id   # atur ulang sandi
+python -m app.cli deactivate   --email pengelola@karbonlens.id   # nonaktifkan akun
+python -m app.cli activate     --email pengelola@karbonlens.id   # mengaktifkan akun
 ```
 
-Penugasan dan status kebutuhan juga bisa diatur langsung lewat SQL (lihat contoh di akhir
-`setup_mysql.sql`). Membuat akun lewat SQL hanya bisa bila hash bcrypt-nya dibuat lebih dulu:
+**Admin peninjau hanya dibuat oleh superadmin.** Superadmin masuk lewat halaman login yang sama, diarahkan ke
+`/superadmin`, lalu membuka menu **Admin peninjau** untuk:
 
-```bash
-python -c "from app.security import hash_password; print(hash_password('KataSandiKuat123'))"
-```
+1. membuat akun admin (nama, email, kata sandi awal minimal 8 karakter);
+2. menugaskan admin ke satu atau beberapa perusahaan, atau mencabut penugasannya;
+3. mengganti kata sandi dan mengaktifkan / menonaktifkan admin.
 
-```sql
-INSERT INTO users (company_id, name, email, password_hash, role, is_active, created_at)
-VALUES (NULL, 'Dewi Pengelola', 'pengelola@karbonlens.id', '<hash dari perintah di atas>', 'superadmin', 1, NOW());
-INSERT INTO admin_companies (admin_id, company_id, assigned_at) VALUES (5, 2, NOW());
-```
+Setiap langkah tercatat di **Log audit**. Perintah CLI menolak akun admin peninjau, sehingga tidak ada jalur pembuatan atau perubahan admin di luar halaman superadmin.
 
 ### 3.5 Mencoba alurnya
 
@@ -216,7 +191,7 @@ INSERT INTO admin_companies (admin_id, company_id, assigned_at) VALUES (5, 2, NO
    parameter perhitungan, akun login).
 2. Unggah dokumen di menu **Kebutuhan & unggah**. Sistem mengenali kategorinya dan membaca angkanya.
 3. Buka **Periksa & ajukan**, cocokkan angka dengan kotak sumber di dokumen, lalu **ajukan**.
-4. Superadmin masuk → **Admin peninjau** → buat admin dan tugaskan ke perusahaan (atau lewat CLI, langkah 3.4).
+4. Superadmin masuk → **Admin peninjau** → buat admin dan tugaskan ke perusahaan (langkah 3.4).
    Bila perusahaan tidak punya kegiatan tertentu, superadmin mengatur statusnya di **Perusahaan** atau
    memutus permintaan pengecualian dari perusahaan di **Permintaan pengecualian**.
 5. Admin masuk → **Perusahaan saya** → pilih perusahaan → **Tinjau pengajuan** → setujui / kembalikan,
@@ -245,9 +220,33 @@ kandidat dinilai dan kandidat lain disimpan agar bisa dipilih dengan satu klik.
 | **Bulan tagihan** | Diambil dari label terdekat (“Periode Tagihan : Januari 2026”), bukan dari tanggal cetak/jatuh tempo di baris yang sama |
 | Nomor dokumen & pihak penerbit | Nomor dokumen dibedakan dari nomor izin, NPWP, telepon; pemasok/pengangkut dibedakan dari penghasil/pelanggan |
 | **Scan miring / terbalik** | Halaman diputar & diluruskan, dibersihkan, dibaca beberapa kali lalu digabung; salah baca O→0, l→1 dikoreksi |
+| **Foto HP** (bayangan, buram, EXIF terputar, HEIC) | Orientasi EXIF diikuti; saran putar Tesseract diverifikasi dulu (sering keliru 180° di halaman sepi); bintik/derau yang terbaca sebagai huruf dibuang |
+| **Garis sel tabel** | Posisi garis vertikal (PDF maupun gambar) menjadi batas kolom: angka rata kanan tidak menempel ke teks sel sebelahnya |
+| **1.234,5 vs 1,234.5** | Gaya angka ditentukan per dokumen dari angka yang tidak ambigu (atau bahasanya), sehingga “10,339 ton” terbaca 10,339 |
+| Excel berisi **rumus tanpa nilai tersimpan** | Rumus sederhana (SUM, AVERAGE, + − × ÷) dihitung ulang; rumus lain diberi peringatan |
+| **Nama berkas menyesatkan** | Kategori ditentukan dari ISI (judul dihitung dua kali); nama berkas hanya pemecah seri. Kategori yang dipilih saat unggah dipindah otomatis bila isinya jelas kategori lain (dengan catatan); dokumen tanpa sinyal kategori dibiarkan “belum dikenali”, atau dicocokkan ke jenis dokumen pendukung lewat judulnya |
 
 Hasil baca selalu berstatus **perlu diperiksa** sampai perusahaan mengajukannya, dan setiap koreksi tercatat
 di jejak audit.
+
+### Mengukur akurasi
+
+`backend/tests/bench` membuat dokumen uji berkunci jawaban (10 kategori, nama berkas acak/menyesatkan) dalam
+format PDF, scan, foto, foto ber-EXIF, HEIC, XLSX, XLS, CSV, DOCX, dan TXT, lalu menilai klasifikasi dan setiap field.
+Angka kuantitas yang terbaca padahal tidak ada di dokumen ikut dihitung sebagai salah.
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests                         # tes regresi (± 2 detik)
+python -m tests.bench.run_bench -v                           # benchmark penuh (± 3 menit, butuh Tesseract)
+python -m tests.bench.run_bench --holdout                    # template yang tidak dipakai untuk menyetel aturan
+python -m tests.bench.dbg path/ke/berkas.pdf bbm             # lihat tata letak & hasil baca satu berkas
+```
+
+Hasil terakhir (1.320 dokumen): klasifikasi 100%, field 99,4%. Per format: PDF/XLSX/XLS/CSV/DOCX/TXT/scan 100%,
+foto 95,7%, foto ber-EXIF 99,1%, HEIC 91,4%. Ini dokumen sintetis; dokumen perusahaan sungguhan bisa memiliki
+tata letak yang belum terwakili, jadi tetap periksa angka berkeyakinan rendah sebelum mengajukan.
 
 ---
 
@@ -291,7 +290,7 @@ karbonlens/
 │   │   ├── routers/           auth, company, documents, periods, factors, admin, superadmin
 │   │   ├── services/          penghubung database ↔ logika inti, ekspor laporan,
 │   │   │                      requirements.py (status kebutuhan per perusahaan, snapshot, pengecualian, profil)
-│   │   ├── cli.py             perintah pengelola sistem (buat superadmin, buat & tugaskan admin)
+│   │   ├── cli.py             perintah pengelola sistem (buat & kelola akun superadmin)
 │   │   ├── deps.py            sesi login, peran, isolasi data per perusahaan
 │   │   ├── i18n.py            terjemahan pesan API ke bahasa Inggris
 │   │   ├── models.py          tabel MySQL
@@ -357,8 +356,8 @@ otomatis). Header `Accept-Language: en` membuat pesan API berbahasa Inggris.
 ## 8. Memperbarui dari versi sebelumnya
 
 Saat backend dijalankan, kolom baru ditambahkan otomatis dan akun lama milik perusahaan
-(admin/operator/reviewer/viewer) diubah menjadi akun **perusahaan**. Admin peninjau dibuat ulang dengan
-`python -m app.cli create-admin` lalu ditugaskan.
+(admin/operator/reviewer/viewer) diubah menjadi akun **perusahaan**. Admin peninjau dibuat ulang oleh
+superadmin di halaman **Admin peninjau**, lalu ditugaskan.
 
 Pembaruan **superadmin & status kebutuhan** juga berjalan otomatis saat backend dijalankan (atau dengan
 `python -m app.cli init-db`), tanpa menghapus data:
@@ -372,6 +371,13 @@ Pembaruan **superadmin & status kebutuhan** juga berjalan otomatis saat backend 
    sama seperti sebelumnya.
 4. Periode yang sudah terkunci diberi snapshot status default, sehingga tidak ikut berubah.
 5. Buat superadmin pertama: `python -m app.cli create-superadmin --email … --name …`.
+
+Pembaruan **pembacaan dokumen & faktor BBM**:
+
+1. Jalankan `pip install -r requirements.txt` untuk pustaka baru `xlrd` (Excel .xls) dan `pillow-heif` (foto HEIC).
+2. Faktor emisi bawaan baru (`fuel_oil_co2` untuk MFO, `lpg_co2` untuk LPG) dipasang otomatis ke perusahaan
+   lama saat backend dijalankan; sebelumnya kedua jenis BBM ini memakai faktor solar.
+3. Dokumen lama tidak dibaca ulang otomatis. Pakai **Baca ulang** pada dokumen yang ingin memakai pembaca baru.
 
 Bila ingin mulai bersih, hapus lalu buat ulang database:
 
@@ -391,7 +397,7 @@ lalu jalankan lagi `setup_mysql.sql` dan `python -m app.cli init-db`.
 | `Access denied for user 'karbon'` | Jalankan ulang `setup_mysql.sql` atau sesuaikan user/sandi di `.env` |
 | Frontend: *Tidak bisa terhubung ke server API* | Backend belum berjalan di port 8000, atau `NEXT_PUBLIC_API_URL` / `CORS_ORIGINS` tidak cocok |
 | Dokumen scan: *Teks tidak terbaca* | Tesseract belum terpasang atau `TESSERACT_CMD` salah; PDF digital tidak membutuhkan Tesseract |
-| Admin melihat *Pilih perusahaan…* | Admin belum ditugaskan: superadmin → **Admin peninjau**, atau `python -m app.cli assign --admin … --company …` |
+| Admin melihat *Pilih perusahaan…* | Admin belum ditugaskan: superadmin → **Admin peninjau** → tugaskan perusahaan |
 | Periode tidak bisa dikunci karena kategori yang memang tidak ada | Perusahaan menekan **Ajukan pengecualian**, atau superadmin mengubah statusnya menjadi *Tidak berlaku* / *Opsional* |
 | Tombol kunci periode tidak aktif | Lihat daftar syarat di halaman **Laporan & penguncian**; semuanya harus centang |
 

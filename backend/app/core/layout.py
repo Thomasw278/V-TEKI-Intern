@@ -108,6 +108,7 @@ class Page:
     ocr: bool = False
     preview_lines: list[str] | None = None          # untuk "text"
     preview_rows: list[list[str]] | None = None     # untuk "sheet"
+    rules: list[tuple[float, float, float]] = field(default_factory=list)  # garis vertikal (x, y0, y1): batas kolom tabel
 
 
 @dataclass
@@ -162,8 +163,13 @@ class DocLayout:
 
 
 # ---------------------------------------------------------------- utilitas baris
-def group_lines(words: list[Word], page_no: int, gap_factor: float = 1.6) -> list[Line]:
-    """Kelompokkan kata menjadi baris visual, lalu pecah baris menjadi segmen (kolom)."""
+def group_lines(words: list[Word], page_no: int, gap_factor: float = 1.6,
+                rules: list[tuple[float, float, float]] | None = None) -> list[Line]:
+    """Kelompokkan kata menjadi baris visual, lalu pecah baris menjadi segmen (kolom).
+
+    `rules` = garis vertikal (x, y_atas, y_bawah), mis. garis sel tabel: kata di kiri dan kanan garis
+    selalu masuk segmen berbeda walaupun jaraknya rapat (angka rata kanan + teks rata kiri).
+    """
     words = [w for w in words if w.text.strip()]
     if not words:
         return []
@@ -187,11 +193,13 @@ def group_lines(words: list[Word], page_no: int, gap_factor: float = 1.6) -> lis
     lines = []
     for idx, i in enumerate(order):
         ws = sorted(rows[i], key=lambda w: w.x0)
-        lines.append(Line(page_no, idx, split_segments(ws, gap_factor)))
+        cy = centers[i]
+        row_rules = [x for x, a, b in rules or () if a - 1 <= cy <= b + 1]
+        lines.append(Line(page_no, idx, split_segments(ws, gap_factor, row_rules)))
     return lines
 
 
-def split_segments(ws: list[Word], gap_factor: float = 1.6) -> list[Segment]:
+def split_segments(ws: list[Word], gap_factor: float = 1.6, rules: list[float] | None = None) -> list[Segment]:
     if not ws:
         return []
     char_w = statistics.median(max((w.x1 - w.x0) / max(len(w.text), 1), 0.5) for w in ws)
@@ -199,7 +207,8 @@ def split_segments(ws: list[Word], gap_factor: float = 1.6) -> list[Segment]:
     segs: list[list[Word]] = [[ws[0]]]
     for prev, w in zip(ws, ws[1:]):
         gap = w.x0 - prev.x1
-        if gap > max(space * gap_factor * 2.2, char_w * 3.2):
+        ruled = any(prev.x1 - 0.5 <= x <= w.x0 + 0.5 for x in rules or ())
+        if ruled or gap > max(space * gap_factor * 2.2, char_w * 3.2):
             segs.append([w])
         else:
             segs[-1].append(w)
@@ -250,7 +259,9 @@ def _cell_text(v, number_format: str = "") -> str:
             return f"{v * 100:g}%"
         if v.is_integer():
             return str(int(v))
-        return f"{v:.6f}".rstrip("0").rstrip(".")
+        t = f"{v:.6f}".rstrip("0").rstrip(".")
+        # tepat 3 desimal ("10.339") ambigu dengan pemisah ribuan → tambah 0 agar terbaca 10,339
+        return t + "0" if re.fullmatch(r"-?\d+\.\d{3}", t) else t
     if isinstance(v, int):
         if "%" in (number_format or ""):
             return f"{v * 100}%"
@@ -278,22 +289,167 @@ def grid_page(rows: list[list[str]], page_no: int, name: str = "") -> Page:
     return Page(page_no, "sheet", float(width), float(len(rows)), lines, name=name, preview_rows=rows)
 
 
+_REF = re.compile(r"(?:'?([^'!]+)'?!)?\$?([A-Z]{1,3})\$?(\d+)")
+_RANGE = re.compile(r"(?:'?([^'!]+)'?!)?\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)")
+_FUNCS = {"SUM": sum, "AVERAGE": lambda v: sum(v) / len(v) if v else 0, "MIN": lambda v: min(v, default=0),
+          "MAX": lambda v: max(v, default=0), "COUNT": len}
+
+
+def _col_idx(col: str) -> int:
+    n = 0
+    for ch in col:
+        n = n * 26 + ord(ch) - 64
+    return n
+
+
+class _FormulaEval:
+    """Menghitung rumus sederhana (SUM/AVERAGE/MIN/MAX, + − × ÷, referensi sel) yang hasilnya tidak tersimpan.
+
+    Berkas Excel buatan sistem lain (ERP, skrip) sering menyimpan rumus tanpa nilai hasil; openpyxl lalu
+    membaca sel itu kosong. Rumus yang lebih rumit dibiarkan kosong (tidak ditebak).
+    """
+
+    def __init__(self, wb_formula, wb_values):
+        self.f, self.v = wb_formula, wb_values
+        self.memo: dict[tuple[str, int, int], float | None] = {}
+
+    def value(self, sheet: str, row: int, col: int, depth: int = 0) -> float | None:
+        key = (sheet, row, col)
+        if key in self.memo:
+            return self.memo[key]
+        self.memo[key] = None  # pengaman referensi melingkar
+        out = None
+        try:
+            raw = self.v[sheet].cell(row, col).value
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                out = float(raw)
+            else:
+                fx = self.f[sheet].cell(row, col).value
+                if isinstance(fx, str) and fx.startswith("=") and depth < 40:
+                    out = self.formula(sheet, fx[1:], depth + 1)
+                elif isinstance(fx, (int, float)) and not isinstance(fx, bool):
+                    out = float(fx)
+        except (KeyError, ValueError, IndexError):
+            out = None
+        self.memo[key] = out
+        return out
+
+    def _range(self, sheet: str, m: re.Match, depth: int) -> list[float]:
+        sh = m.group(1) or sheet
+        c0, r0, c1, r1 = _col_idx(m.group(2)), int(m.group(3)), _col_idx(m.group(4)), int(m.group(5))
+        vals = []
+        for r in range(min(r0, r1), min(max(r0, r1), min(r0, r1) + 5000) + 1):
+            for c in range(min(c0, c1), max(c0, c1) + 1):
+                v = self.value(sh, r, c, depth)
+                if v is not None:
+                    vals.append(v)
+        return vals
+
+    def formula(self, sheet: str, expr: str, depth: int) -> float | None:
+        expr = expr.strip().upper().replace(";", ",")
+
+        def func(m: re.Match) -> str:
+            vals: list[float] = []
+            for arg in m.group(2).split(","):
+                arg = arg.strip()
+                rm = _RANGE.fullmatch(arg)
+                if rm:
+                    vals += self._range(sheet, rm, depth)
+                    continue
+                v = self._expr(sheet, arg, depth)
+                if v is None:
+                    raise ValueError(arg)
+                vals.append(v)
+            return repr(float(_FUNCS[m.group(1)](vals)))
+
+        try:
+            prev = None
+            while prev != expr:  # fungsi terdalam lebih dulu
+                prev = expr
+                expr = re.sub(r"\b(SUM|AVERAGE|MIN|MAX|COUNT)\(([^()]*)\)", func, expr)
+            return self._expr(sheet, expr, depth)
+        except (ValueError, ZeroDivisionError, KeyError):
+            return None
+
+    def _expr(self, sheet: str, expr: str, depth: int) -> float | None:
+        def ref(m: re.Match) -> str:
+            v = self.value(m.group(1) or sheet, int(m.group(3)), _col_idx(m.group(2)), depth)
+            if v is None:
+                raise ValueError(m.group(0))
+            return f"({v!r})"
+
+        body = _REF.sub(ref, expr)
+        if not re.fullmatch(r"[\d.eE+\-*/() ]+", body):
+            return None  # rumus yang tidak dikenal (IF, VLOOKUP, teks) tidak ditebak
+        return float(eval(body, {"__builtins__": {}}, {}))  # noqa: S307 — hanya angka & operator (dicek di atas)
+
+
 def xlsx_layout(path: Path) -> DocLayout:
     from openpyxl import load_workbook
 
-    wb = load_workbook(str(path), data_only=True, read_only=True)
+    wb = load_workbook(str(path), data_only=True)
+    wb_f = None
+    warnings: list[str] = []
     pages = []
     for i, ws in enumerate(wb.worksheets):
+        if getattr(ws, "sheet_state", "visible") != "visible":
+            continue  # lembar tersembunyi biasanya tabel bantu/rumus, bukan isi dokumen
         rows: list[list[str]] = []
         for r_idx, row in enumerate(ws.iter_rows()):
             if r_idx >= 3000:
                 break
-            rows.append([_cell_text(c.value, getattr(c, "number_format", "") or "") for c in row[:60]])
+            cells = []
+            for c in row[:60]:
+                v = c.value
+                if v is None:
+                    if wb_f is None:
+                        wb_f = load_workbook(str(path), data_only=False)
+                        ev = _FormulaEval(wb_f, wb)
+                    fx = wb_f[ws.title].cell(c.row, c.column).value
+                    if isinstance(fx, str) and fx.startswith("="):
+                        v = ev.value(ws.title, c.row, c.column)
+                        if v is None:
+                            warnings.append(f"Rumus {ws.title}!{c.coordinate} tidak bisa dihitung ulang; buka & simpan ulang di Excel.")
+                cells.append(_cell_text(v, getattr(c, "number_format", "") or ""))
+            rows.append(cells)
         while rows and not any(rows[-1]):
             rows.pop()
         if any(any(c for c in r) for r in rows):
             pages.append(grid_page(rows, len(pages), ws.title))
-    return DocLayout(pages, "xlsx")
+    return DocLayout(pages, "xlsx", warnings[:3])
+
+
+def xls_layout(path: Path) -> DocLayout:
+    """Excel lama (.xls, format BIFF) — masih umum dari aplikasi akuntansi/ERP lama."""
+    import xlrd
+
+    book = xlrd.open_workbook(str(path), formatting_info=False)
+    pages = []
+    for sh in book.sheets():
+        if getattr(sh, "visibility", 0):
+            continue
+        rows: list[list[str]] = []
+        for r in range(min(sh.nrows, 3000)):
+            out = []
+            for c in range(min(sh.ncols, 60)):
+                cell = sh.cell(r, c)
+                v = cell.value
+                if cell.ctype == xlrd.XL_CELL_DATE:
+                    try:
+                        v = xlrd.xldate.xldate_as_datetime(v, book.datemode)
+                    except (ValueError, OverflowError):
+                        pass
+                elif cell.ctype == xlrd.XL_CELL_BOOLEAN:
+                    v = bool(v)
+                elif cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK, xlrd.XL_CELL_ERROR):
+                    v = None
+                out.append(_cell_text(v))
+            rows.append(out)
+        while rows and not any(rows[-1]):
+            rows.pop()
+        if any(any(c for c in r) for r in rows):
+            pages.append(grid_page(rows, len(pages), sh.name))
+    return DocLayout(pages, "xls")
 
 
 def csv_layout(path: Path) -> DocLayout:
@@ -326,13 +482,28 @@ def docx_layout(path: Path) -> DocLayout:
     rows: list[list[str]] = []
 
     def para_text(p) -> str:
-        return "".join(t.text or "" for t in p.iter(f"{W_NS}t")).strip()
+        return " ".join(c for c in para_cells(p)).strip()
+
+    def para_cells(p) -> list[str]:
+        """Teks paragraf dipecah di TAB: "Volume<TAB>: 1.250 L" = label dan nilai di kolom berbeda."""
+        cells, cur = [], []
+        for node in p.iter():
+            if node.tag == f"{W_NS}t":
+                cur.append(node.text or "")
+            elif node.tag == f"{W_NS}tab":
+                cells.append("".join(cur))
+                cur = []
+            elif node.tag in (f"{W_NS}br", f"{W_NS}cr"):
+                cur.append(" ")
+        cells.append("".join(cur))
+        return [re.sub(r"\s+", " ", c).strip() for c in cells if c.strip()]
 
     for el in list(body) if body is not None else []:
         if el.tag == f"{W_NS}p":
-            t = para_text(el)
-            if t:
-                rows.append([t])
+            cells = para_cells(el)
+            if cells:
+                # "Volume" | ": 1.250 L" → nilai tanpa tanda titik dua di depan
+                rows.append([re.sub(r"^[:=]\s*", "", c) for c in cells])
         elif el.tag == f"{W_NS}tbl":
             for tr in el.iter(f"{W_NS}tr"):
                 cells = [" ".join(para_text(p) for p in tc.iter(f"{W_NS}p")).strip() for tc in tr.findall(f"{W_NS}tc")]
@@ -395,6 +566,18 @@ def watermark_filter(chars: list[dict]) -> tuple[set[int], str]:
     return {id(c) for c in flagged}, re.sub(r"\s+", "", text)[:40]
 
 
+def _pdf_rules(pg) -> list[tuple[float, float, float]]:
+    """Garis vertikal halaman (garis sel tabel, tepi kotak) sebagai (x, y_atas, y_bawah)."""
+    out = []
+    try:
+        for e in pg.edges:
+            if e.get("orientation") == "v" and float(e["bottom"]) - float(e["top"]) >= 6:
+                out.append((float(e["x0"]), float(e["top"]), float(e["bottom"])))
+    except Exception:  # PDF dengan objek gambar tidak standar
+        return []
+    return out
+
+
 def pdf_layout(path: Path, ocr_cache_dir: Path | None = None) -> DocLayout:
     """PDF teks dibaca langsung; halaman tanpa teks (hasil scan) di-OCR per halaman.
 
@@ -420,7 +603,8 @@ def pdf_layout(path: Path, ocr_cache_dir: Path | None = None) -> DocLayout:
             text_chars = sum(len(w["text"]) for w in words)
             if text_chars >= 25:
                 ws = [Word(w["text"], float(w["x0"]), float(w["top"]), float(w["x1"]), float(w["bottom"])) for w in words]
-                pages.append(Page(i, "pdf", float(pg.width), float(pg.height), group_lines(ws, i)))
+                rules = _pdf_rules(pg)
+                pages.append(Page(i, "pdf", float(pg.width), float(pg.height), group_lines(ws, i, rules=rules), rules=rules))
                 continue
             # halaman hasil scan → OCR
             img = pdf.pages[i].to_image(resolution=300).original
@@ -432,7 +616,8 @@ def pdf_layout(path: Path, ocr_cache_dir: Path | None = None) -> DocLayout:
                 continue
             if ocr_cache_dir:
                 res.image.save(ocr_cache_dir / f"p{i}.png", optimize=True)
-            pages.append(Page(i, "image", float(res.width), float(res.height), group_lines(res.words, i), ocr=True))
+            pages.append(Page(i, "image", float(res.width), float(res.height), group_lines(res.words, i, rules=res.rules), ocr=True,
+                              rules=res.rules))
             warnings.extend(f"Halaman {i + 1}: {w}" for w in res.notes)
     if marks:
         warnings.append(f"Watermark diabaikan: {', '.join(sorted(marks))}")
@@ -457,12 +642,23 @@ def image_layout(path: Path, ocr_cache_dir: Path | None = None) -> DocLayout:
                                  ["OCR (Tesseract) belum terpasang — isi field secara manual."])
             if ocr_cache_dir:
                 res.image.save(ocr_cache_dir / f"p{i}.png", optimize=True)
-            pages.append(Page(i, "image", float(res.width), float(res.height), group_lines(res.words, i), ocr=True))
+            pages.append(Page(i, "image", float(res.width), float(res.height), group_lines(res.words, i, rules=res.rules), ocr=True,
+                              rules=res.rules))
             warnings.extend(res.notes)
     return DocLayout(pages, "ocr", warnings)
 
 
-IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp"}
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp", ".heic", ".heif"}
+
+
+def _register_heif() -> None:
+    """Foto iPhone (HEIC/HEIF). Tanpa pustaka pillow-heif berkas ini ditolak dengan pesan jelas."""
+    try:
+        import pillow_heif
+
+        pillow_heif.register_heif_opener()
+    except ImportError:
+        pass
 
 
 def build_layout(path: str | Path, ocr_cache_dir: str | Path | None = None) -> DocLayout:
@@ -476,11 +672,15 @@ def build_layout(path: str | Path, ocr_cache_dir: str | Path | None = None) -> D
             return pdf_layout(p, cache)
         if ext in (".xlsx", ".xlsm"):
             return xlsx_layout(p)
+        if ext == ".xls":
+            return xls_layout(p)
         if ext == ".csv":
             return csv_layout(p)
         if ext == ".docx":
             return docx_layout(p)
         if ext in IMAGE_EXT:
+            if ext in (".heic", ".heif"):
+                _register_heif()
             return image_layout(p, cache)
         if ext in (".txt", ".md", ".text"):
             raw = p.read_bytes()

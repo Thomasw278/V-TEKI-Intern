@@ -3,7 +3,7 @@
 Tiga jenis akun:
 - company    : akun perusahaan yang mendaftar sendiri. Mengunggah dokumen, memeriksa hasil baca,
                mengajukan dokumen, dan menjalankan kalkulasi untuk perusahaannya sendiri.
-- admin      : peninjau (reviewer). Dibuat oleh superadmin (web) atau lewat CLI (python -m app.cli),
+- admin      : peninjau (reviewer). Hanya dibuat oleh superadmin di halaman /superadmin/admin,
                lalu ditugaskan ke satu atau beberapa perusahaan melalui tabel admin_companies.
 - superadmin : pengelola sistem. Hanya dibuat lewat CLI (create-superadmin). Mengelola katalog dokumen,
                status kebutuhan dokumen per perusahaan, profil kebutuhan, permintaan pengecualian,

@@ -335,6 +335,36 @@ def validate_period(
         issues.append(Issue("warning", "ELEC_MONTHS", f"Tagihan listrik {len(months)} dari 12 bulan",
                             "Bulan belum ada: " + ", ".join(names[m - 1] for m in missing), "category", "listrik"))
 
+    # Bulan listrik yang sama di lebih dari satu dokumen (mis. rekap tahunan + tagihan bulanan) = terhitung ganda.
+    # Dibedakan per ID pelanggan: dua meter berbeda di bulan yang sama itu wajar.
+    by_month: dict[tuple[str, int, int], list[DocInput]] = {}
+    for x in counted:
+        if x.type_code != "listrik":
+            continue
+        cust = next((re.sub(r"\D", "", str(it.get("customer_id"))) for it in x.all_items if it.get("customer_id")), "")
+        for it in x.all_items:
+            pm = parse_month(str(it.get("billing_month") or ""), year)
+            if pm and it.get("kwh_purchased"):
+                docs_m = by_month.setdefault((cust, *pm), [])
+                if x not in docs_m:
+                    docs_m.append(x)
+    month_names = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
+    for (cust, yr, mon), xs in sorted(by_month.items(), key=lambda kv: kv[0][1:]):
+        if len(xs) > 1:
+            names = ", ".join(x.name or f"#{x.id}" for x in xs)
+            issues.append(Issue("warning", "ELEC_MONTH_DUP", f"Listrik {month_names[mon - 1]} {yr} tercatat {len(xs)} kali",
+                                f"Bulan yang sama ada di {names}{f' (ID pelanggan {cust})' if cust else ''}. "
+                                "Bila dokumen itu rekap dari tagihan yang sama, kWh terhitung ganda: hapus salah satu.",
+                                "document", str(xs[-1].id)))
+
+    # Prekursor tanpa SEE pemasok: dihitung nol, padahal CBAM mewajibkan SEE terverifikasi atau nilai bawaan + mark-up
+    if "material" not in act.excluded:
+        no_see = [m for m in act.materials if m.see <= 0]
+        if no_see:
+            issues.append(Issue("warning", "PRECURSOR_NO_SEE", f"{len(no_see)} material tanpa SEE pemasok",
+                                ", ".join(m.name for m in no_see[:5]) + " dihitung 0 t CO2e. Isi SEE dari sertifikat pemasok, "
+                                "atau nilai bawaan Default Values Act CBAM beserta mark-up.", "category", "material"))
+
     # Produk
     for p in act.products:
         if p.tonnes <= 0:

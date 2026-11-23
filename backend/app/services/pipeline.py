@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -9,10 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.catalog import DOC_TYPE_BY_CODE
-from ..core.extraction import ExtractionResult, classify_ranked, extract, parse_number
+from ..core.extraction import ExtractionResult, classify_ranked, content_scores, extract, layout_title, parse_number
 from ..core.layout import DocLayout, build_layout
 from ..database import SessionLocal
-from ..models import Document, ExtractedField, Product, ReportingPeriod, utcnow
+from ..models import Document, DocumentType, ExtractedField, Product, ReportingPeriod, utcnow
 
 log = logging.getLogger(__name__)
 MAX_RAW_TEXT = 200_000
@@ -75,12 +76,76 @@ def _ocr_conf(layout: DocLayout) -> float | None:
     return sum(w.conf for w in ws) / len(ws) if ws else None
 
 
+# Kategori pilihan saat unggah dipindah otomatis hanya bila isi dokumen jelas menunjukkan kategori lain.
+RECLASSIFY_MIN_CONF = 0.8
+RECLASSIFY_MAX_RATIO = 0.35   # skor isi kategori pilihan ≤ 35% skor kategori teratas
+SUPPORTING_OVERRIDE = 12.0    # isi sekuat ini (tabel BBM, tagihan PLN) tetap kategori bawaan walau judulnya mirip
+_SUPPORT_STOP = {"dokumen", "document", "surat", "laporan", "report", "data", "bukti", "pendukung", "perusahaan", "lainnya"}
+
+
+def _supporting_match(db: Session, layout: DocLayout) -> str | None:
+    """Dokumen pendukung buatan superadmin (izin, SOP, sertifikat …): cocok bila semua kata penting nama jenisnya
+    muncul di judul/awal dokumen, mis. jenis "Izin Lingkungan" ↔ judul "SURAT KEPUTUSAN IZIN LINGKUNGAN"."""
+    head = " ".join(ln.text for p in layout.pages[:1] for ln in p.lines[:6]).lower()
+    if not head.strip():
+        return None
+    best: tuple[int, str] | None = None
+    for dt in db.scalars(select(DocumentType).where(DocumentType.builtin.is_not(True), DocumentType.active.is_not(False))):
+        words = {w for w in re.findall(r"[a-z0-9]{3,}", f"{dt.name} {dt.name_en or ''}".lower()) if w not in _SUPPORT_STOP}
+        name_words = {w for w in re.findall(r"[a-z0-9]{3,}", dt.name.lower()) if w not in _SUPPORT_STOP}
+        if name_words and all(re.search(rf"\b{re.escape(w)}", head) for w in name_words):
+            n = len(words)
+            if best is None or n > best[0]:
+                best = (n, dt.code)
+    return best[1] if best else None
+
+
+def _type_name(db: Session, code: str) -> str:
+    dt = db.get(DocumentType, code)
+    return dt.name if dt else code
+
+
+def classify_document(db: Session, doc: Document, layout: DocLayout, forced: str | None) -> str | None:
+    """Tetapkan kategori dokumen dari ISI-nya. Mengembalikan catatan bila kategori pilihan pengguna dipindah.
+
+    - `forced` (pengguna mengganti kategori secara eksplisit) tidak pernah diubah.
+    - Kategori yang dipilih saat unggah (`classify_confidence` masih kosong) dicek terhadap isi dokumen.
+    - Tanpa kategori: kategori bawaan dari isi; bila tidak ada, jenis dokumen pendukung yang cocok dengan judul.
+    """
+    if forced:
+        doc.type_code, doc.classify_confidence = forced, 1.0
+        return None
+    title = layout_title(layout)
+    ranked = classify_ranked(layout.text, doc.original_name, title)
+    if doc.type_code and doc.classify_confidence is None:
+        chosen = doc.type_code
+        doc.classify_confidence = 1.0
+        if chosen not in DOC_TYPE_BY_CODE or not ranked:
+            return None  # dokumen pendukung pilihan pengguna, atau isi tidak menunjukkan apa pun
+        top, conf = ranked[0]
+        scores = content_scores(layout.text, title)
+        if (top != chosen and conf >= RECLASSIFY_MIN_CONF
+                and scores.get(chosen, 0.0) <= scores.get(top, 0.0) * RECLASSIFY_MAX_RATIO):
+            doc.type_code, doc.classify_confidence = top, conf
+            return (f"Isi dokumen menunjukkan kategori \"{_type_name(db, top)}\", bukan \"{_type_name(db, chosen)}\" "
+                    "yang dipilih saat unggah, jadi kategorinya dipindahkan otomatis. Ubah kembali bila keliru.")
+        return None
+    if not doc.type_code:
+        # judul yang cocok dengan jenis dokumen pendukung (izin, SOP …) menang atas sinyal isi yang lemah:
+        # surat izin boleh saja menyebut "pabrik kelapa sawit" tanpa menjadi dokumen produksi
+        sup = _supporting_match(db, layout)
+        top_content = max(content_scores(layout.text, title).values(), default=0.0)
+        if sup and (not ranked or top_content < SUPPORTING_OVERRIDE):
+            doc.type_code, doc.classify_confidence = sup, 0.7
+        elif ranked:
+            doc.type_code, doc.classify_confidence = ranked[0]
+        else:
+            doc.type_code, doc.classify_confidence = None, 0.0
+    return None
+
+
 def run_extraction(db: Session, doc: Document, layout: DocLayout, type_code: str | None = None) -> None:
-    if type_code:
-        doc.type_code, doc.classify_confidence = type_code, 1.0
-    elif not doc.type_code:
-        ranked = classify_ranked(layout.text, doc.original_name)
-        doc.type_code, doc.classify_confidence = (ranked[0] if ranked else (None, 0.0))
+    moved = classify_document(db, doc, layout, type_code)
     if not doc.type_code:
         doc.status = "needs_review"
         doc.error = "Kategori tidak dikenali. Pilih kategori secara manual."
@@ -97,6 +162,8 @@ def run_extraction(db: Session, doc: Document, layout: DocLayout, type_code: str
     products = [(c, n) for c, n in db.execute(select(Product.code, Product.name).where(Product.company_id == doc.company_id))]
     res = extract(layout, doc.type_code, products)
     apply_result(doc, res)
+    if moved:
+        doc.notes = [moved] + (doc.notes or [])
     doc.status = "needs_review"
     conf = _ocr_conf(layout)
     blurry = conf is not None and conf < 0.75

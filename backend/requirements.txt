@@ -16,7 +16,9 @@ bcrypt>=4.1
 
 # Dokumen & laporan
 pdfplumber>=0.11        # PDF teks + render halaman (memakai pypdfium2)
-openpyxl>=3.1           # Excel
+openpyxl>=3.1           # Excel (.xlsx)
+xlrd>=2.0.1             # Excel lama (.xls) dari aplikasi akuntansi/ERP
+pillow-heif>=0.18       # foto iPhone (.heic/.heif)
 
 # OCR untuk scan/foto: butuh aplikasi Tesseract terpasang di sistem operasi (lihat README).
 # Tanpa Tesseract aplikasi tetap jalan; dokumen scan hanya perlu diisi manual.

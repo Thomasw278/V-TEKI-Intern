@@ -34,6 +34,7 @@ class OcrResult:
     image: object  # PIL.Image yang sudah dinormalisasi (dipakai pratinjau)
     mean_conf: float
     notes: list[str] = field(default_factory=list)
+    rules: list[tuple[float, float, float]] = field(default_factory=list)  # garis sel vertikal (x, y0, y1)
 
 
 _WIN_PATHS = (r"C:\Program Files\Tesseract-OCR\tesseract.exe", r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe")
@@ -137,6 +138,26 @@ def _flatten(gray):
     return Image.fromarray(out, mode="L")
 
 
+_WORDLIKE = re.compile(r"^[A-Za-z]{3,}[.,:]?$|^\d[\d.,]*$")
+
+
+def _orientation_score(gray) -> float:
+    """Keterbacaan kasar satu orientasi: jumlah keyakinan kata yang berbentuk kata/angka wajar (gambar diperkecil)."""
+    import pytesseract
+
+    small = gray.resize((max(1, gray.width // 2), max(1, gray.height // 2)), resample=3)
+    data = pytesseract.image_to_data(small, lang=_lang(), config="--oem 1 --psm 6", output_type=pytesseract.Output.DICT)
+    total = 0.0
+    for t, c in zip(data["text"], data["conf"]):
+        try:
+            c = float(c)
+        except (TypeError, ValueError):
+            continue
+        if c > 50 and _WORDLIKE.match((t or "").strip()):
+            total += c
+    return total
+
+
 def _prepare(img):
     """Gambar abu-abu yang sudah diputar, diluruskan, dan dibersihkan derau (LSTM Tesseract lebih akurat
     pada citra abu-abu dibanding citra hitam-putih keras)."""
@@ -162,8 +183,12 @@ def _prepare(img):
         osd = pytesseract.image_to_osd(gray, config="--psm 0 -c min_characters_to_try=20")
         rot = int(next(x.split(":")[1] for x in osd.splitlines() if x.startswith("Rotate:")).strip())
         if rot:
-            gray = gray.rotate(-rot, expand=True, fillcolor=255)
-            notes.append(f"Gambar diputar {rot}° sebelum dibaca.")
+            # OSD sering keliru (mis. 180°) pada halaman yang teksnya sedikit atau foto berbayang:
+            # baca cepat kedua orientasi dan pakai yang lebih terbaca
+            turned = gray.rotate(-rot, expand=True, fillcolor=255)
+            if _orientation_score(turned) > _orientation_score(gray) * 1.15:
+                gray = turned
+                notes.append(f"Gambar diputar {rot}° sebelum dibaca.")
     except Exception:
         pass
 
@@ -194,6 +219,48 @@ def _long_runs(mask, length: int, axis: int):
     return np.moveaxis((wc[..., hi] - wc[..., lo]) > 0, -1, axis)
 
 
+def _line_masks(gray):
+    import numpy as np
+
+    a = np.asarray(gray, dtype=np.uint8)
+    dark = a < min(_otsu(gray), 170)
+    h, w = dark.shape
+    # garis = deretan gelap yang panjang DAN tipis; huruf tebal yang menyatu karena buram itu panjang tetapi tebal
+    # batas sel yang bertumpuk (dua kotak bersebelahan) atau garis 1,5 pt pada 300 dpi bisa setebal 6–9 px;
+    # huruf tidak pernah setinggi syarat panjang di bawah, jadi toleransi tebal ini aman
+    thin = max(6, round(max(h, w) / 280))
+    horiz = _long_runs(dark, max(60, w // 14), 1)
+    horiz &= ~_long_runs(horiz, thin + 1, 0)
+    vert = _long_runs(dark, max(60, h // 18), 0)
+    vert &= ~_long_runs(vert, thin + 1, 1)
+    return a, horiz, vert
+
+
+def vertical_rules(gray) -> list[tuple[float, float, float]]:
+    """Garis sel vertikal pada gambar sebagai (x, y_atas, y_bawah).
+
+    Garis ini dihapus sebelum OCR, tetapi posisinya tetap dipakai untuk memisahkan kolom: angka rata kanan
+    dan teks rata kiri di sel sebelahnya sering hanya berjarak beberapa piksel.
+    """
+    try:
+        import numpy as np
+    except ImportError:
+        return []
+    _, _, vert = _line_masks(gray)
+    cols = np.flatnonzero(vert.any(axis=0))
+    if cols.size == 0:
+        return []
+    out = []
+    groups = np.split(cols, np.flatnonzero(np.diff(cols) > 2) + 1)
+    min_len = max(30, vert.shape[0] // 40)
+    for g in groups:
+        rows = np.flatnonzero(vert[:, g[0]:g[-1] + 1].any(axis=1))
+        for run in np.split(rows, np.flatnonzero(np.diff(rows) > 3) + 1):
+            if run.size and run[-1] - run[0] >= min_len:
+                out.append((float(g.mean()), float(run[0]), float(run[-1])))
+    return out
+
+
 def remove_rules(gray):
     """Putihkan garis tabel: deretan gelap sepanjang ≥ 1/14 lebar (atau 1/18 tinggi) halaman yang tebalnya
     hanya beberapa piksel. Huruf tidak pernah sepanjang dan setipis itu."""
@@ -202,15 +269,8 @@ def remove_rules(gray):
         from PIL import Image
     except ImportError:
         return gray
-    a = np.asarray(gray, dtype=np.uint8)
-    dark = a < min(_otsu(gray), 170)
-    h, w = dark.shape
-    # garis = deretan gelap yang panjang DAN tipis; huruf tebal yang menyatu karena buram itu panjang tetapi tebal
-    thin = max(4, round(max(h, w) / 450))
-    horiz = _long_runs(dark, max(60, w // 14), 1)
-    horiz &= ~_long_runs(horiz, thin + 1, 0)
-    vert = _long_runs(dark, max(60, h // 18), 0)
-    vert &= ~_long_runs(vert, thin + 1, 1)
+    a, horiz, vert = _line_masks(gray)
+    h, w = a.shape
     lines = horiz | vert
     if lines.sum() < 0.0005 * h * w:
         return gray
@@ -332,6 +392,23 @@ def _drop_giants(words: list[Word]) -> tuple[list[Word], str]:
     return keep, "".join(gone)[:30]
 
 
+def _drop_specks(words: list[Word]) -> tuple[list[Word], int]:
+    """Buang "kata" hasil bintik, tekstur kertas, atau bayangan foto: pendek dan berkeyakinan rendah, atau
+    tingginya jauh di bawah tinggi huruf biasa. Baris noise seperti "Ria hae ees. pee" kalau dibiarkan
+    memutus tabel (dikira judul tabel lain) atau menjadi baris angka palsu."""
+    if len(words) < 12:
+        return words, 0
+    hs = sorted(w.h for w in words)
+    med = hs[len(hs) // 2]
+    keep = []
+    for w in words:
+        alnum = sum(ch.isalnum() for ch in w.text)
+        if (w.conf < 0.65 and alnum <= 4) or (w.h < med * 0.4 and w.conf < 0.9):
+            continue
+        keep.append(w)
+    return keep, len(words) - len(keep)
+
+
 def ocr_image(img) -> OcrResult | None:
     """OCR berlapis: beberapa mode segmentasi × tingkat pembersihan derau, lalu difusi per posisi kata."""
     from PIL import ImageFilter, ImageOps
@@ -357,7 +434,10 @@ def ocr_image(img) -> OcrResult | None:
     fused, dropped = _drop_giants(fused)
     if dropped:
         notes.append(f"Huruf watermark/stempel diabaikan: {dropped}")
+    fused, specks = _drop_specks(fused)
+    if specks >= 5:
+        notes.append(f"{specks} bintik/derau yang terbaca sebagai huruf diabaikan.")
     mean = _mean(fused)
     if fused and mean < 0.7:
         notes.append(f"Kualitas scan rendah (keyakinan OCR rata-rata {mean:.0%}). Periksa angka dengan teliti.")
-    return OcrResult(fused, prepared.width, prepared.height, prepared, mean, notes)
+    return OcrResult(fused, prepared.width, prepared.height, prepared, mean, notes, vertical_rules(prepared))

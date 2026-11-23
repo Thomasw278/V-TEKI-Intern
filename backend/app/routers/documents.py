@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..core.catalog import DOC_TYPE_BY_CODE
+from ..core.layout import IMAGE_EXT, _register_heif
 from ..core.validation import validate_document
 from ..database import get_db
 from ..deps import Ctx, company_ctx, ctx_roles, current_user, get_document, get_period
@@ -27,7 +28,8 @@ router = APIRouter(tags=["dokumen"])
 owner = ctx_roles("company")      # unggah, ajukan, hapus
 reviewer = ctx_roles("admin")     # setujui / kembalikan
 editors = company_ctx             # koreksi field: perusahaan, atau admin saat meninjau
-ALLOWED = {".pdf", ".xlsx", ".xlsm", ".csv", ".txt", ".docx", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp"}
+ALLOWED = {".pdf", ".xlsx", ".xlsm", ".xls", ".csv", ".txt", ".docx", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp",
+           ".bmp", ".heic", ".heif"}
 
 
 @router.get("/api/document-types")
@@ -200,12 +202,14 @@ def page_image(doc_id: int, n: int, ctx: Ctx = Depends(company_ctx), db: Session
                     if n >= len(pdf.pages):
                         raise HTTPException(404, "Halaman tidak ada")
                     pdf.pages[n].to_image(resolution=110).original.save(rendered, optimize=True)
-            elif src.suffix.lower() in (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp"):
+            elif src.suffix.lower() in IMAGE_EXT:
                 from PIL import Image, ImageOps
 
+                if src.suffix.lower() in (".heic", ".heif"):
+                    _register_heif()
                 with Image.open(src) as im:
                     im.seek(n)
-                    frame = ImageOps.exif_transpose(im.convert("RGB"))
+                    frame = ImageOps.exif_transpose(im).convert("RGB")
                     frame.thumbnail((1800, 1800))
                     frame.save(rendered, optimize=True)
             else:

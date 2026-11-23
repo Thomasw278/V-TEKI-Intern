@@ -8,15 +8,9 @@ GRANT ALL PRIVILEGES ON karbonlens.* TO 'karbon'@'localhost';
 FLUSH PRIVILEGES;
 
 -- ------------------------------------------------------------------------------------
--- Penugasan admin peninjau lewat SQL (alternatif dari `python -m app.cli assign`).
--- Akun admin sebaiknya dibuat dengan `python -m app.cli create-admin` karena kata sandi
--- harus di-hash dengan bcrypt. Setelah akun ada, penugasan bisa dilakukan dengan SQL:
---
---   USE karbonlens;
---   SELECT id, email, role FROM users WHERE role = 'admin';      -- cari id admin
---   SELECT id, name FROM companies;                               -- cari id perusahaan
---   INSERT INTO admin_companies (admin_id, company_id, assigned_at) VALUES (5, 2, NOW());
---   DELETE FROM admin_companies WHERE admin_id = 5 AND company_id = 2;   -- mencabut
+-- Admin peninjau TIDAK dibuat atau ditugaskan lewat SQL maupun CLI. Superadmin membuat, menugaskan,
+-- mengganti sandi, dan menonaktifkannya di halaman Admin peninjau (/superadmin/admin), sehingga
+-- setiap perubahan tercatat di log audit.
 
 -- ------------------------------------------------------------------------------------
 -- Superadmin (pengelola sistem). Cara yang disarankan:

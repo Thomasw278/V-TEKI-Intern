@@ -35,7 +35,7 @@ def fmt_id(x: Decimal, places: int = 0) -> str:
 class FuelEntry:
     fuel_type: str
     volume_l: Decimal
-    # alat bergerak (truk, kendaraan, alat berat) berada di luar batas instalasi CBAM
+    # alat bergerak (truk, kendaraan, alat berat) atau sumber di kebun berada di luar batas instalasi CBAM
     mobile: bool = False
 
 
@@ -366,6 +366,14 @@ def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], p
     """Emisi tertanam menurut batas CBAM, dilaporkan berdampingan dengan jejak karbon produk."""
     out: list[dict] = []
     calc_lines: list[dict] = []
+    warnings: list[str] = []
+
+    def ef_of(fuel_type: str) -> Decimal:
+        # faktor yang hilang tidak boleh diam-diam menjadi nol (emisi CBAM terlalu rendah)
+        code = fuel_factor_code(fuel_type)
+        if code not in f:
+            raise CalculationError(f"Faktor emisi '{code}' belum tersedia untuk {fuel_type}")
+        return f[code]
 
     # DirEm*: pembakaran bahan bakar di sumber stasioner (genset, boiler) — Eq. 5: AD × EF × OF (OF = 1)
     stat = [fe for fe in act.fuels if not fe.mobile]
@@ -373,7 +381,7 @@ def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], p
     dir_em = D0
     parts = []
     for fe in stat:
-        ef = f.get(fuel_factor_code(fe.fuel_type), D0)
+        ef = ef_of(fe.fuel_type)
         dir_em += fe.volume_l * ef / THOUSAND  # seluruh volume: fraksi bio belum dibuktikan memenuhi RED II
         parts.append(f"{fmt_id(fe.volume_l)} L × {fmt_id(ef, 2)}")
     if stat or "bbm" not in act.excluded:
@@ -382,11 +390,11 @@ def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], p
             "formula": "Em = AD × EF × OF; AD = FQ × NCV (Eq. 5–6), EF per liter = NCV × EF × ρ, OF = 1",
             "calc": (" + ".join(parts) or "0") + " ÷ 1000", "value_t": float(dir_em),
         })
-    mob_t = sum((fe.volume_l * fossil_fraction(fe.fuel_type) * f.get(fuel_factor_code(fe.fuel_type), D0) / THOUSAND for fe in mob), D0)
+    mob_t = sum((fe.volume_l * fossil_fraction(fe.fuel_type) * ef_of(fe.fuel_type) / THOUSAND for fe in mob), D0)
     if mob:
-        out.append({"key": "bbm_mobile", "name": "BBM alat bergerak & kendaraan", "value_t": float(mob_t),
-                    "reason": "Alat bergerak tidak termasuk batas sistem instalasi CBAM"})
-    bio_stat = sum((fe.volume_l * (Decimal(1) - fossil_fraction(fe.fuel_type)) * f.get(fuel_factor_code(fe.fuel_type), D0) / THOUSAND for fe in stat), D0)
+        out.append({"key": "bbm_mobile", "name": "BBM alat bergerak, kendaraan & sumber di kebun", "value_t": float(mob_t),
+                    "reason": "Alat bergerak dan sumber di luar pabrik (kebun) tidak termasuk batas sistem instalasi CBAM"})
+    bio_stat = sum((fe.volume_l * (Decimal(1) - fossil_fraction(fe.fuel_type)) * ef_of(fe.fuel_type) / THOUSAND for fe in stat), D0)
 
     # AttrEm_indir = E_el × EF_el (Eq. 56 & 35)
     indir = D0
@@ -403,6 +411,12 @@ def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], p
     prec = D0
     if "material" not in act.excluded and act.materials:
         prec = sum((m.quantity_t * m.see for m in act.materials), D0)
+        no_see = [m for m in act.materials if m.see <= 0]
+        if no_see:
+            t = sum((m.quantity_t for m in no_see), D0)
+            warnings.append(
+                f"{len(no_see)} baris prekursor ({fmt_id(t, 1)} t) tanpa SEE pemasok dihitung nol. Menurut CBAM, isi dengan "
+                "SEE pemasok terverifikasi atau nilai bawaan Default Values Act beserta mark-up.")
         calc_lines.append({
             "key": "prec", "name": "Prekursor (EE_InpMat)", "kind": "precursor",
             "formula": "EE_InpMat = Σ M_i × SEE_i (Eq. 60)",
@@ -429,5 +443,5 @@ def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], p
         "attr_dir_t": rnd(attr_dir), "precursor_t": rnd(prec), "embedded_dir_t": rnd(ee_dir), "embedded_indir_t": rnd(indir),
         "embedded_total_t": rnd(ee_dir + indir), "activity_level_t": float(al),
         "biomass_not_zero_rated_t": float(bio_stat), "lines": calc_lines, "outside": out, "allocations": allocs,
-        "allocation": "mass",
+        "allocation": "mass", "warnings": warnings,
     }

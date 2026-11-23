@@ -9,7 +9,7 @@ import { useT } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import type { AdminAccount, SuperCompanyRow } from "@/lib/types";
 
-/** Akun admin peninjau & penugasannya (versi web dari perintah CLI create-admin / assign / unassign). */
+/** Akun admin peninjau & penugasannya. Satu-satunya tempat admin peninjau dibuat, ditugaskan, dan dinonaktifkan. */
 export default function AdminsPage() {
   const t = useT();
   const toast = useToast();
@@ -51,8 +51,8 @@ export default function AdminsPage() {
   return (
     <>
       <PageHead title={t("Admin peninjau", "Reviewers")}
-        description={t("Admin peninjau menyetujui dokumen dan mengunci periode untuk perusahaan yang ditugaskan. Akun superadmin hanya bisa dibuat lewat CLI.",
-          "Reviewers approve documents and lock periods for the companies assigned to them. Superadmin accounts can only be created from the CLI.")} />
+        description={t("Admin peninjau hanya dibuat dari halaman ini. Admin menyetujui dokumen dan mengunci periode untuk perusahaan yang ditugaskan.",
+          "Reviewers are only created on this page. They approve documents and lock periods for the companies assigned to them.")} />
       <div className="split">
         <section className="panel flush" aria-label={t("Daftar admin", "Reviewer list")}>
           {data.admins.length === 0 ? <Empty icon={<IconUsers />} title={t("Belum ada admin peninjau", "No reviewers yet")} /> : (

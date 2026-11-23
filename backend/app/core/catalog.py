@@ -5,6 +5,7 @@ mesin hitung, ekstraksi, validasi, maupun seed database.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -185,6 +186,12 @@ DEFAULT_FACTORS: tuple[FactorSpec, ...] = (
                "IPCC 2006 Vol. 2 Bab 1 Tabel 1.2 & Bab 2 Tabel 2.2: 74.100 kg CO2/TJ × NCV 43,0 TJ/Gg × densitas 0,84 kg/L", True),
     FactorSpec("gasoline_co2", "Bensin — CO2", Decimal("2.30"), "kg CO2/L",
                "IPCC 2006 Vol. 2 Bab 1 Tabel 1.2 & Bab 2 Tabel 2.2: 69.300 kg CO2/TJ × NCV 44,3 TJ/Gg × densitas 0,75 kg/L", False),
+    FactorSpec("fuel_oil_co2", "Minyak bakar (MFO/residu) — CO2", Decimal("2.94"), "kg CO2/L",
+               "IPCC 2006 Vol. 2 Bab 1 Tabel 1.2 & Bab 2 Tabel 2.2: residual fuel oil 77.400 kg CO2/TJ × NCV 40,4 TJ/Gg "
+               "× densitas 0,94 kg/L", True),
+    FactorSpec("lpg_co2", "LPG — CO2", Decimal("1.61"), "kg CO2/L",
+               "IPCC 2006 Vol. 2 Bab 1 Tabel 1.2 & Bab 2 Tabel 2.2: LPG 63.100 kg CO2/TJ × NCV 47,3 TJ/Gg "
+               "× densitas cair 0,54 kg/L", True),
     FactorSpec("grid_ef", "Faktor emisi jaringan listrik", Decimal("0.87"), "t CO2/MWh",
                "Nilai awal. Ganti dengan faktor emisi sistem interkoneksi terbaru dari Ditjen Ketenagalistrikan KESDM; "
                "untuk pelaporan CBAM pakai nilai bawaan Indonesia di Default Values Act CBAM", False),
@@ -217,6 +224,8 @@ FACTOR_BY_CODE = {f.code: f for f in DEFAULT_FACTORS}
 FACTOR_CATEGORIES: dict[str, tuple[str, ...]] = {
     "diesel_co2": ("bbm", "transport"),
     "gasoline_co2": ("bbm", "transport"),
+    "fuel_oil_co2": ("bbm", "transport"),
+    "lpg_co2": ("bbm", "transport"),
     "grid_ef": ("listrik",),
     "ef1_n2o": ("pupuk",),
     "urea_c": ("pupuk",),
@@ -246,8 +255,6 @@ CH4_DENSITY_KG_M3 = Decimal("0.716")
 def fossil_fraction(fuel_type: str) -> Decimal:
     """Fraksi fosil dari campuran biodiesel (B40 = 40% FAME → 60% fosil)."""
     t = (fuel_type or "").lower().replace(" ", "")
-    import re
-
     m = re.search(r"b(\d{2})", t)
     if m:
         pct = int(m.group(1))
@@ -259,7 +266,12 @@ def fossil_fraction(fuel_type: str) -> Decimal:
 
 
 def fuel_factor_code(fuel_type: str) -> str:
+    """Faktor CO2 per liter menurut jenis BBM. Solar/biosolar/HSD/dexlite/IDO memakai faktor solar."""
     t = (fuel_type or "").lower()
     if any(k in t for k in ("bensin", "pertalite", "pertamax", "gasoline")):
         return "gasoline_co2"
+    if re.search(r"\bmfo\b|marine\s*fuel\s*oil|fuel\s*oil|minyak\s*bakar|residu", t):
+        return "fuel_oil_co2"
+    if re.search(r"\blpg\b|elpiji", t):
+        return "lpg_co2"
     return "diesel_co2"

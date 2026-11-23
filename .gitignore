@@ -17,3 +17,6 @@ frontend/out/
 .taste-skill/
 log-ai-chat/
 skills-lock.json
+
+# Graphify
+graphify-out/

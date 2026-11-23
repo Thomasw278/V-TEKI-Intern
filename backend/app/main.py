@@ -11,7 +11,7 @@ from .database import Base, SessionLocal, engine, ensure_columns, migrate_legacy
 from .i18n import LanguageMiddleware
 from .routers import admin, auth, company, documents, factors, periods, public, superadmin
 from .services.requirements import migrate_requirements
-from .services.setup import refresh_factor_sources, seed_document_types
+from .services.setup import ensure_all_company_factors, refresh_factor_sources, seed_document_types
 
 logging.basicConfig(level=logging.INFO)
 settings = get_settings()
@@ -31,6 +31,8 @@ async def lifespan(_: FastAPI):
         logging.getLogger(__name__).info("Migrasi skema peran: %s", "; ".join(migrated))
     with SessionLocal() as db:
         seed_document_types(db)
+        if added_factors := ensure_all_company_factors(db):
+            logging.getLogger(__name__).info("Faktor emisi bawaan baru dipasang: %d baris", added_factors)
         if refreshed := refresh_factor_sources(db):
             logging.getLogger(__name__).info("Sumber faktor emisi bawaan diperbarui: %d baris", refreshed)
         for msg in migrate_requirements(db):

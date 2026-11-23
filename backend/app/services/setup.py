@@ -49,6 +49,20 @@ def create_company_factors(db: Session, company: Company) -> None:
                               source=f.source, status="approved" if f.approved else "draft"))
 
 
+def ensure_all_company_factors(db: Session) -> int:
+    """Faktor bawaan yang baru ditambahkan ke katalog (mis. MFO, LPG) dipasang juga di perusahaan lama,
+    supaya jenis BBM tersebut tidak gagal dihitung atau diam-diam bernilai nol."""
+    n = 0
+    for company in db.scalars(select(Company)):
+        have = {c for (c,) in db.execute(select(EmissionFactor.code).where(EmissionFactor.company_id == company.id))}
+        missing = [f for f in DEFAULT_FACTORS if f.code not in have]
+        if missing:
+            create_company_factors(db, company)
+            n += len(missing)
+    db.commit()
+    return n
+
+
 # sumber lama bertanda placeholder → diganti dengan rujukan lengkap (hanya bila nilai belum diubah perusahaan)
 _PLACEHOLDER = ("[VERIFIKASI", "[SUMBER]", "IPCC 2006 (turunan)")
 

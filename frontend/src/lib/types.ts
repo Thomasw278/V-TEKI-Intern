@@ -605,5 +605,7 @@ export interface CbamResult {
   allocation: "mass";
   lines: { key: string; name: string; kind: "direct" | "indirect" | "precursor"; formula: string; calc: string; value_t: number }[];
   outside: { key: string; name: string; value_t: number; reason: string }[];
+  /** peringatan kepatuhan CBAM (mis. prekursor tanpa SEE pemasok); kosong/absen pada hasil lama */
+  warnings?: string[];
   allocations: { code: string; name: string; tonnes: number; share: number; see_dir: number; see_indir: number; see_total: number }[];
 }

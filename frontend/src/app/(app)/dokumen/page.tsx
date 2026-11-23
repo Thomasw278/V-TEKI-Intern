@@ -12,7 +12,7 @@ import { useSession } from "@/lib/session";
 import { useSummary } from "@/lib/summary";
 import type { DocumentItem, ReqState, Requirement } from "@/lib/types";
 
-const ACCEPT = ".pdf,.xlsx,.xlsm,.csv,.txt,.docx,.png,.jpg,.jpeg,.tif,.tiff,.webp,.bmp";
+const ACCEPT = ".pdf,.xlsx,.xlsm,.xls,.csv,.txt,.docx,.png,.jpg,.jpeg,.heic,.heif,.tif,.tiff,.webp,.bmp";
 type Upload = { id: number; names: string; count: number; pct: number; error?: string };
 
 export default function DokumenPage() {

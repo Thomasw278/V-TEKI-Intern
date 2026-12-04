@@ -102,7 +102,7 @@ export function ProductWindow({ t, lang }: { t: T; lang: "id" | "en" }) {
   ];
   const bars = [38, 44, 41, 52, 47, 58, 55, 61, 57, 66, 63, 70];
   return (
-    <figure className="w3-window" aria-label={t("Contoh tampilan aplikasi KarbonLens", "Example KarbonLens app view")}>
+    <figure className="w3-window" aria-label={t("Contoh tampilan aplikasi V-TEKI", "Example V-TEKI app view")}>
       <div className="w3-titlebar">
         <span className="w3-lights" aria-hidden="true"><i /><i /><i /></span>
         <span className="w3-wtitle"><b>pks-sei-rokan</b> · {t("periode", "period")} 2025 · v3</span>

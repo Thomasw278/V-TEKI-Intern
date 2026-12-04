@@ -7,8 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..core.aggregation import DocInput, ProductSpec, build_activity
-from ..core.engine import ActivityData, calculate
-from ..core.validation import Issue, ReqSpec, requirements, validate_period
+from ..core.engine import ActivityData, calculate, carbon_price_summary, needed_default_factors, verification_summary
+from ..core.validation import Issue, ReqSpec, requirements, validate_cbam, validate_period
 from ..models import (
     AuditLog, Calculation, Company, Document, EmissionFactor, Facility, Product, ReportingPeriod, User, utcnow,
 )
@@ -66,16 +66,69 @@ def activity_table(db: Session, period: ReportingPeriod) -> dict:
                         "products": [{"code": p.code, "tonnes": float(p.tonnes)} for p in act.products]}}
 
 
+def cbam_info(period: ReportingPeriod) -> dict:
+    """Data CBAM periode yang tersimpan: verifikasi (Pasal 8) dan harga karbon dibayar (Pasal 9)."""
+    return {"verification": period.cbam_verification or {"status": "unverified"},
+            "carbon_price": period.cbam_carbon_price or {"status": "unset", "entries": []}}
+
+
+def registration(db: Session, company_id: int) -> dict:
+    """Kelengkapan data registrasi operator di registri CBAM (Reg. 2025/2083 Pasal 10(2))."""
+    c = db.get(Company, company_id)
+    mills = db.scalars(select(Facility).where(Facility.company_id == company_id, Facility.type == "pabrik")).all()
+    return {
+        "legal_id": bool(c and c.legal_id), "address": bool(c and c.address), "main_activity": bool(c and c.main_activity),
+        "parent_company": bool(c and c.parent_company),
+        "coordinates": bool(mills) and all(f.latitude is not None and f.longitude is not None for f in mills),
+        "installations": len(mills),
+    }
+
+
+GRID_NAMES = {"jamali": "Jawa-Madura-Bali", "sumatera": "Sumatera", "kalimantan": "Kalimantan", "sulawesi": "Sulawesi",
+              "lainnya": "lainnya"}
+
+
+def grid_factor_is_default(db: Session, company_id: int) -> bool:
+    """Faktor listrik masih nilai awal katalog (belum diganti nilai resmi). Faktor ini menyumbang sebagian besar
+    emisi batas CBAM, jadi nilai awal membuat hasil hanya perkiraan."""
+    from ..core.catalog import FACTOR_BY_CODE  # noqa: PLC0415
+    row = db.scalar(select(EmissionFactor).where(EmissionFactor.company_id == company_id, EmissionFactor.code == "grid_ef"))
+    spec = FACTOR_BY_CODE["grid_ef"]
+    return bool(row and Decimal(row.value) == spec.value and (row.source or "") == spec.source)
+
+
+def grid_issue(db: Session, company_id: int, excluded) -> list[Issue]:
+    if "listrik" in excluded or not grid_factor_is_default(db, company_id):
+        return []
+    c = db.get(Company, company_id)
+    system = GRID_NAMES.get(c.grid_system if c else "", "")
+    return [Issue("warning", "GRID_FACTOR_DEFAULT", "Faktor listrik masih nilai awal",
+                  f"grid_ef 0,87 t CO2/MWh adalah nilai awal, bukan nilai resmi. Untuk jejak karbon pakai faktor sistem "
+                  f"{system} dari Ditjen Ketenagalistrikan KESDM; untuk CBAM pakai nilai bawaan Indonesia dari Default "
+                  "Values Act. Faktor ini menyumbang sebagian besar emisi batas CBAM.", "factor")]
+
+
+def prepared_activity(db: Session, period: ReportingPeriod, specs: list[ReqSpec]) -> tuple[list[DocInput], ActivityData,
+                                                                                         dict, dict]:
+    excluded = req.excluded_map(specs)
+    docs = doc_inputs(db, period)
+    factors, approved, _ = factor_map(db, period.company_id)
+    act = build_activity(docs, product_specs(db, period.company_id), factors, excluded)
+    act.cbam_info = cbam_info(period)
+    return docs, act, factors, approved
+
+
 def analyse(db: Session, period: ReportingPeriod, specs: list[ReqSpec] | None = None,
             ) -> tuple[list[DocInput], ActivityData, list[Issue], list[dict]]:
     """`specs` = status kebutuhan yang dipakai; kosong → status efektif periode (snapshot bila terkunci)."""
     specs = specs if specs is not None else req.specs_for_period(db, period)
     excluded = req.excluded_map(specs)
-    docs = doc_inputs(db, period)
-    factors, approved, _ = factor_map(db, period.company_id)
-    act = build_activity(docs, product_specs(db, period.company_id), factors, excluded)
+    docs, act, factors, approved = prepared_activity(db, period, specs)
     pending = req.pending_exception_codes(db, period.company_id) if period.status != "locked" else []
-    issues = validate_period(docs, act, period.year, req.used_factors(approved, excluded), specs, pending)
+    used = req.used_factors(approved, excluded, needed_default_factors(act, factors))
+    issues = validate_period(docs, act, period.year, used, specs, pending)
+    issues += validate_cbam(act, factors, registration(db, period.company_id))
+    issues += grid_issue(db, period.company_id, excluded)
     reqs = requirements(docs, act.defaults_used, period.year, specs)
     for r in reqs:
         r["exception_pending"] = r["code"] in pending
@@ -88,19 +141,21 @@ def run_calculation(db: Session, period: ReportingPeriod, user: User, gwp: str |
     alloc = alloc or company.allocation_method
     specs = req.specs_for_period(db, period)
     excluded = req.excluded_map(specs)
-    docs = doc_inputs(db, period)
-    factors, approved, rows = factor_map(db, period.company_id)
-    act = build_activity(docs, product_specs(db, period.company_id), factors, excluded)
+    _, act, factors, approved = prepared_activity(db, period, specs)
+    rows = factor_map(db, period.company_id)[2]
+    needed = needed_default_factors(act, factors)
     result = calculate(act, factors, gwp, alloc)  # CalculationError ditangani router
     version = (db.scalar(select(func.max(Calculation.version)).where(Calculation.period_id == period.id)) or 0) + 1
     data = result.to_dict()
     data["defaults_used"] = act.defaults_used
     # kategori "Tidak berlaku" beserta alasan & penetapnya (dicantumkan di laporan)
     data["excluded"] = req.excluded_details(specs)
+    # faktor sesuai kebutuhan (nilai bawaan prekursor) yang dipakai — dicantumkan di pernyataan
+    data["needed_factors"] = sorted(needed)
     calc = Calculation(
         company_id=period.company_id, period_id=period.id, version=version, gwp_set=gwp, allocation_method=alloc,
         direct_t=result.direct_t, indirect_t=result.indirect_t, upstream_t=result.upstream_t, total_t=result.total_t,
-        has_draft_factors=not all(req.used_factors(approved, excluded).values()),
+        has_draft_factors=not all(req.used_factors(approved, excluded, needed).values()),
         factors_snapshot={r.code: {"value": str(r.value), "unit": r.unit, "status": r.status, "version": r.version,
                                    "source": r.source} for r in rows},
         result=data, created_by=user.id,
@@ -124,12 +179,12 @@ def latest_calculation(db: Session, period: ReportingPeriod) -> Calculation | No
 def gates(db: Session, period: ReportingPeriod, user: User, specs: list[ReqSpec] | None = None) -> list[dict]:
     """Syarat sebelum periode dikunci oleh admin peninjau. `specs` dipakai pratinjau perubahan status."""
     docs, act, issues, reqs = analyse(db, period, specs)
-    _, approved, _ = factor_map(db, period.company_id)
+    factors, approved, _ = factor_map(db, period.company_id)
     calc = latest_calculation(db, period)
     required_ok = [r for r in reqs if r["required"]]
     complete = [r for r in required_ok if r["state"] in ("complete", "partial")]
     critical = [i for i in issues if i.severity == "critical"]
-    drafts = [c for c, ok in req.used_factors(approved, act.excluded).items() if not ok]
+    drafts = [c for c, ok in req.used_factors(approved, act.excluded, needed_default_factors(act, factors)).items() if not ok]
     waiting = sum(1 for d in docs if d.status == "validated")
     fresh = bool(calc and period.data_changed_at and calc.created_at and calc.created_at >= period.data_changed_at)
     return [
@@ -206,4 +261,92 @@ def dashboard(db: Session, period: ReportingPeriod) -> dict:
             {"user": name or "Sistem", "summary": a.summary, "at": a.created_at.isoformat() if a.created_at else None}
             for a, name in recent
         ],
+        "insights": insights(db, period, act),
     }
+
+
+def _calc_point(c: Calculation) -> dict:
+    cbam = (c.result or {}).get("cbam") or {}
+    return {
+        "version": c.version, "created_at": c.created_at.isoformat() if c.created_at else None,
+        "total_t": float(c.total_t), "direct_t": float(c.direct_t), "indirect_t": float(c.indirect_t),
+        "upstream_t": float(c.upstream_t), "cbam_t": cbam.get("embedded_total_t"),
+        "see": {a["code"]: a.get("see_total") for a in (c.result or {}).get("allocations", [])},
+    }
+
+
+def insights(db: Session, period: ReportingPeriod, act: ActivityData) -> dict:
+    """Bahan grafik ringkasan: tren antar tahun (kalkulasi terakhir tiap periode), riwayat versi periode ini,
+    dan intensitas per ton TBS. Hanya membaca hasil kalkulasi yang sudah tersimpan."""
+    periods = db.scalars(select(ReportingPeriod).where(ReportingPeriod.company_id == period.company_id)
+                         .order_by(ReportingPeriod.year)).all()
+    years = []
+    for p in periods:
+        c = latest_calculation(db, p)
+        if c:
+            years.append({"year": p.year, "period_id": p.id, "status": p.status, **_calc_point(c)})
+    versions = db.scalars(select(Calculation).where(Calculation.period_id == period.id)
+                          .order_by(Calculation.version)).all()
+    return {
+        "years": years,
+        "versions": [_calc_point(c) for c in versions],
+        "ffb_processed_t": float(act.ffb_processed_t),
+        "electricity_mwh": float(act.electricity_purchased_mwh),
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# Data CBAM periode & kesiapan (Reg. (EU) 2023/956 diubah Reg. (EU) 2025/2083)
+# ---------------------------------------------------------------------------------------------
+def cbam_readiness(db: Session, period: ReportingPeriod) -> list[dict]:
+    """Daftar periksa sebelum angka batas CBAM dibagikan ke deklaran (importir)."""
+    _, act, factors, _ = prepared_activity(db, period, req.specs_for_period(db, period))
+    reg = registration(db, period.company_id)
+    info = act.cbam_info
+    from ..core.engine import precursor_plan  # noqa: PLC0415 — hanya dipakai di sini
+    plan, _ = precursor_plan(act.materials, factors) if "material" not in act.excluded else ([], set())
+    cp = carbon_price_summary(info.get("carbon_price"), 0)
+    ver = verification_summary(info.get("verification"))
+    calc = latest_calculation(db, period)
+    stale = calc_is_stale(period, calc)
+    return [
+        {"key": "registration", "ok": reg["legal_id"] and reg["address"] and reg["main_activity"],
+         "name": "Identitas operator", "ref": "Pasal 10(2)(a),(c)",
+         "note": "NIB, alamat, dan kegiatan ekonomi utama terisi." if reg["legal_id"] and reg["address"] and reg["main_activity"]
+         else "Lengkapi NIB, alamat, dan kegiatan ekonomi utama di Pengaturan → Profil."},
+        {"key": "coordinates", "ok": reg["coordinates"], "name": "Koordinat instalasi", "ref": "Pasal 10(2)(b)",
+         "note": f"{reg['installations']} pabrik dengan koordinat 6 desimal." if reg["coordinates"]
+         else "Isi lintang & bujur (6 desimal) untuk setiap fasilitas pabrik di Pengaturan → Fasilitas."},
+        {"key": "precursors", "ok": not any(p["status"] == "unclassified" for p in plan)
+         and not any(p["method"] == "default" and p["see_dir"] + p["see_indir"] <= 0 for p in plan),
+         "name": "Prekursor terklasifikasi", "ref": "Annex IV titik 3 & 4.1",
+         "note": (f"{sum(1 for p in plan if p['status'] != 'excluded')} dihitung, "
+                  f"{sum(1 for p in plan if p['status'] == 'excluded')} dikeluarkan." if plan else "Tidak ada material prekursor.")},
+        {"key": "carbon_price", "ok": cp["status"] in ("none", "paid"), "name": "Harga karbon dinyatakan",
+         "ref": "Pasal 9 · 10(5)(d)",
+         "note": {"none": "Dinyatakan tidak ada (nol).", "paid": f"EUR {cp['paid_eur_total']:,.2f} dibayar."}.get(
+             cp["status"], "Belum dinyatakan.")},
+        {"key": "verification", "ok": ver["verified"], "name": "Diverifikasi verifikator terakreditasi",
+         "ref": "Pasal 8(1)",
+         "note": f"{ver['verifier_name']} · {ver['accreditation_id']}" if ver["verified"] else "Belum diverifikasi."},
+        {"key": "grid_factor", "ok": "listrik" in act.excluded or not grid_factor_is_default(db, period.company_id),
+         "name": "Faktor listrik resmi", "ref": "Annex IV · Default Values Act",
+         "note": "Faktor listrik sudah diganti nilai resmi." if not grid_factor_is_default(db, period.company_id)
+         else "Masih nilai awal 0,87 t CO2/MWh. Admin menggantinya di halaman Faktor emisi."},
+        {"key": "calculation", "ok": bool(calc and (calc.result or {}).get("cbam") and not stale),
+         "name": "Kalkulasi terbaru memuat batas CBAM", "ref": "Annex IV titik 3",
+         "note": "Siap diekspor." if calc and not stale else "Jalankan kalkulasi ulang setelah perubahan data."},
+    ]
+
+
+def update_cbam_info(db: Session, period: ReportingPeriod, user: User, verification: dict, carbon_price: dict) -> dict:
+    before = cbam_info(period)
+    if carbon_price.get("status") != "paid":
+        carbon_price = {**carbon_price, "entries": []}
+    period.cbam_verification, period.cbam_carbon_price = verification, carbon_price
+    mark_changed(period)  # angka hasil kalkulasi memuat data ini → kalkulasi perlu dijalankan ulang
+    audit.log(db, user, period.company_id, "period", period.id, "cbam_info",
+              f"Data CBAM periode {period.year} diperbarui (verifikasi: {verification.get('status')}, "
+              f"harga karbon: {carbon_price.get('status')})", before, cbam_info(period))
+    db.commit()
+    return cbam_info(period)

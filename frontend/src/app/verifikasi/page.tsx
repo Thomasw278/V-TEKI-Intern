@@ -10,7 +10,7 @@ import { longDate, num } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { StatementCheck } from "@/lib/types";
 
-/** Halaman publik (tanpa login): mencocokkan pernyataan cetak dengan data yang tercatat di KarbonLens. */
+/** Halaman publik (tanpa login): mencocokkan pernyataan cetak dengan data yang tercatat di V-TEKI. */
 export default function VerifyPage() {
   return (
     <Suspense fallback={<div style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}><Spinner /></div>}>
@@ -42,8 +42,8 @@ function Verify() {
       setResult(await api<StatementCheck>(`/api/public/statements/${value}`));
     } catch (e) {
       setProblem(e instanceof ApiError && e.status === 404
-        ? t("Kode ini tidak terdaftar. Dokumen yang memuat kode ini tidak diterbitkan oleh KarbonLens atau kodenya salah ketik.",
-          "This code is not registered. The document carrying it was not issued by KarbonLens, or the code was mistyped.")
+        ? t("Kode ini tidak terdaftar. Dokumen yang memuat kode ini tidak diterbitkan oleh V-TEKI atau kodenya salah ketik.",
+          "This code is not registered. The document carrying it was not issued by V-TEKI, or the code was mistyped.")
         : (e as Error).message);
     } finally {
       setBusy(false);
@@ -64,8 +64,8 @@ function Verify() {
   return (
     <AuthLayout wide>
       <h1>{t("Cek keaslian pernyataan", "Verify a statement")}</h1>
-      <p className="lead">{t("Masukkan kode verifikasi yang tercetak pada Pernyataan Hasil Perhitungan Emisi Tertanam. Hasil cek menampilkan angka yang tercatat di KarbonLens untuk dicocokkan dengan dokumen.",
-        "Enter the verification code printed on the Statement of Embedded Emissions Calculation Results. The check shows the figures on record in KarbonLens so you can compare them with the document.")}</p>
+      <p className="lead">{t("Masukkan kode verifikasi yang tercetak pada Pernyataan Hasil Perhitungan Emisi Tertanam. Hasil cek menampilkan angka yang tercatat di V-TEKI untuk dicocokkan dengan dokumen.",
+        "Enter the verification code printed on the Statement of Embedded Emissions Calculation Results. The check shows the figures on record in V-TEKI so you can compare them with the document.")}</p>
       <form onSubmit={submit} className="verify-form" noValidate>
         <div className="field grow">
           <label htmlFor="code">{t("Kode verifikasi", "Verification code")}</label>
@@ -109,12 +109,14 @@ function Result({ r }: { r: StatementCheck }) {
           <dt>{t("Periode", "Period")}</dt><dd>{r.year} · {t(`revisi ${r.revision}`, `revision ${r.revision}`)}</dd>
           <dt>{t("Diterbitkan", "Issued")}</dt><dd>{longDate(r.issued_at)}</dd>
           <dt>{t("Total emisi tertanam", "Total embedded emissions")}</dt><dd>{num(r.total_t, 1)} t CO₂e</dd>
+          {r.cbam && <><dt>{t("Batas CBAM", "CBAM boundary")}</dt><dd>{num(r.cbam.embedded_total_t)} t CO₂e · {r.cbam.verified ? t("terverifikasi", "verified") : t("belum diverifikasi", "not verified")}</dd></>}
         </dl>
         {r.products.length > 0 && (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>{t("Produk", "Product")}</th><th className="num">{t("SEE total (t CO₂e/t)", "Total SEE (t CO₂e/t)")}</th></tr></thead>
-              <tbody>{r.products.map((p) => <tr key={p.code}><td><b>{p.code}</b> <span className="muted">{p.name}</span></td><td className="num">{num(p.see_total, 4)}</td></tr>)}</tbody>
+              <thead><tr><th>{t("Produk", "Product")}</th><th className="num">{t("SEE total (t CO₂e/t)", "Total SEE (t CO₂e/t)")}</th>{r.cbam && <th className="num">{t("SEE batas CBAM", "CBAM-boundary SEE")}</th>}</tr></thead>
+              <tbody>{r.products.map((p) => <tr key={p.code}><td><b>{p.code}</b> <span className="muted">{p.name}</span></td><td className="num">{num(p.see_total, 4)}</td>
+                {r.cbam && <td className="num">{num(r.cbam.products.find((x) => x.code === p.code)?.see_total ?? 0, 5)}</td>}</tr>)}</tbody>
             </table>
           </div>
         )}

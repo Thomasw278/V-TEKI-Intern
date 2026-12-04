@@ -121,8 +121,8 @@ export default function StatementPage() {
             <section className="panel stack stmt-verify">
               <div className="inline" style={{ gap: 8 }}><IconShield size={18} className="ok-ink" /><b>{t("Kode verifikasi", "Verification code")}</b></div>
               <div className="stmt-code mono">{data.code}</div>
-              <p className="small muted wrap">{t("Importir atau verifikator dapat mencocokkan dokumen cetak dengan data KarbonLens lewat halaman cek keaslian.",
-                "Importers or verifiers can match the printed document against KarbonLens records on the verification page.")}</p>
+              <p className="small muted wrap">{t("Importir atau verifikator dapat mencocokkan dokumen cetak dengan data V-TEKI lewat halaman cek keaslian.",
+                "Importers or verifiers can match the printed document against V-TEKI records on the verification page.")}</p>
               <div className="inline">
                 <Button size="sm" onClick={copy}>{t("Salin tautan", "Copy link")}</Button>
                 <a className="btn ghost sm" href={verifyLink!} target="_blank" rel="noopener">{t("Buka halaman cek", "Open check page")}<IconArrow size={14} /></a>

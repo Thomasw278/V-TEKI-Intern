@@ -138,5 +138,43 @@ def h_material_en(rng):
     return DocSpec("material", "h_material_en", blocks, truth)
 
 
+def h_material_cbam_en(rng):
+    name, cn = rng.choice([("Hot-rolled steel coil", "7208 39 00"), ("Steel wire rod", "7213 91 10"),
+                           ("Aluminium sheet", "7606 11 91"), ("Seamless steel tube", "7304 19 10")])
+    t = round(rng.uniform(10, 300), 1)
+    sd, si = round(rng.uniform(1.0, 2.8), 2), round(rng.uniform(0.1, 0.5), 2)
+    country = rng.choice(["India", "China", "Turkey", "Vietnam"])
+    blocks = [
+        ("title", "EMBEDDED EMISSIONS COMMUNICATION"),
+        ("para", "Communication of embedded emissions from the installation operator to the reporting declarant."),
+        ("kv", [("Goods", name), ("CN code", cn), ("Country of origin", country)]),
+        ("kv", [("Net mass", f"{num(t, 1, 'en')} t")]),
+        ("kv", [("Direct embedded emissions", f"{num(sd, 2, 'en')} tCO2e/t")]),
+        ("kv", [("Indirect embedded emissions", f"{num(si, 2, 'en')} tCO2e/t")]),
+    ]
+    return DocSpec("material", "h_material_cbam_en", blocks, [{"cn_code": cn, "country": country, "quantity_t": t,
+                                                                "see_supplier_dir": sd, "see_supplier_indir": si}])
+
+
+def h_material_lampiran_id(rng):
+    # dibuat SETELAH aturan negara & "net mass" disetel → mengukur ulang generalisasi dengan kata-kata baru
+    name, hs = rng.choice([("Rangka baja konstruksi", "7308.90.99"), ("Lembaran aluminium", "7606.12.20"),
+                           ("Pipa baja tanpa sambungan", "7304.39.40"), ("Klinker semen", "2523.10.90")])
+    t = round(rng.uniform(3, 150), 1)
+    sd, si = round(rng.uniform(0.7, 2.4), 2), round(rng.uniform(0.05, 0.45), 2)
+    country = rng.choice(["Tiongkok", "India", "Thailand", "Jepang"])
+    blocks = [
+        ("title", "LAMPIRAN DATA EMISI PEMASOK"),
+        ("para", "Data berikut disampaikan pemasok sebagai lampiran faktur untuk keperluan pelaporan emisi tertanam."),
+        ("kv", [("Uraian barang", name), ("Pos tarif (HS)", hs)]),
+        ("kv", [("Asal barang", country), ("Berat bersih", f"{num(t, 1)} ton")]),
+        ("kv", [("Emisi langsung spesifik", f"{num(sd, 2)} t CO2e per ton")]),
+        ("kv", [("Emisi tidak langsung spesifik", f"{num(si, 2)} t CO2e per ton")]),
+    ]
+    return DocSpec("material", "h_material_lampiran_id", blocks, [{"material_name": name, "cn_code": hs, "country": country,
+                                                                    "quantity_t": t, "see_supplier_dir": sd,
+                                                                    "see_supplier_indir": si}])
+
+
 HOLDOUT = [h_bbm_bast, h_listrik_struk, h_pupuk_en, h_lahan_statement, h_produksi_harian, h_pome_flow, h_transport_do,
-           h_b3_logbook, h_air_laporan, h_material_en]
+           h_b3_logbook, h_air_laporan, h_material_en, h_material_cbam_en, h_material_lampiran_id]

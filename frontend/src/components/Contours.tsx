@@ -21,7 +21,7 @@ export function Contours({ className, rings = 9, animate = false }: { className?
   return (
     <svg className={className} viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       {paths.map((d, i) => (
-        <path key={i} d={d} fill="none" stroke="#C8F05A" strokeWidth={i % 3 === 0 ? 1.4 : 0.8}
+        <path key={i} d={d} fill="none" stroke="#6CA4D4" strokeWidth={i % 3 === 0 ? 1.4 : 0.8}
           style={animate ? { animationDelay: `${i * 0.12}s` } : undefined} />
       ))}
     </svg>

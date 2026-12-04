@@ -42,6 +42,13 @@ def fingerprint(company: Company, period: ReportingPeriod, calc: Calculation) ->
         "defaults": sorted((res.get("defaults_used") or {}).keys()),
         "factors": calc.factors_snapshot or {},
     }
+    cb = res.get("cbam")
+    if cb:  # angka batas CBAM yang dibagikan ke deklaran ikut disidik (hasil lama tanpa blok ini tidak berubah sidiknya)
+        body["cbam"] = {
+            "totals": [cb.get(k) for k in ("embedded_dir_t", "embedded_indir_t", "embedded_total_t", "precursor_t")],
+            "allocations": [[a.get("code"), a.get("see_dir"), a.get("see_indir"), a.get("see_total")] for a in cb.get("allocations", [])],
+            "verification": cb.get("verification"), "carbon_price": cb.get("carbon_price"),
+        }
     raw = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
     return hashlib.sha256(raw.encode()).hexdigest()
 
@@ -118,7 +125,8 @@ def build(db: Session, period: ReportingPeriod, user: User) -> dict | None:
     names = {f.code: f.name for f in db.scalars(select(EmissionFactor).where(EmissionFactor.company_id == company.id))}
     excluded_codes = {x["code"] for x in res.get("excluded", [])}
     snapshot = calc.factors_snapshot or {}
-    used = req.used_factors({k: v.get("status") == "approved" for k, v in snapshot.items()}, excluded_codes)
+    used = req.used_factors({k: v.get("status") == "approved" for k, v in snapshot.items()}, excluded_codes,
+                            set(res.get("needed_factors") or ()))
     stale = calc_is_stale(period, calc)
     defaults = res.get("defaults_used") or {}
 
@@ -141,9 +149,12 @@ def build(db: Session, period: ReportingPeriod, user: User) -> dict | None:
         "generated_at": _iso(utcnow()),
         "company": {"name": company.name, "legal_id": company.legal_id, "sector": company.sector,
                     "address": company.address, "city": company.city, "province": company.province,
-                    "postal_code": company.postal_code},
+                    "postal_code": company.postal_code, "main_activity": company.main_activity,
+                    "parent_company": company.parent_company},
         "facilities": [{"name": f.name, "type": f.type, "capacity_tph": float(f.capacity_tph) if f.capacity_tph else None,
-                        "area_ha": float(f.area_ha) if f.area_ha else None} for f in facilities],
+                        "area_ha": float(f.area_ha) if f.area_ha else None,
+                        "latitude": float(f.latitude) if f.latitude is not None else None,
+                        "longitude": float(f.longitude) if f.longitude is not None else None} for f in facilities],
         "period": {"id": period.id, "year": period.year, "revision": period.version, "status": period.status,
                    "locked_at": _iso(period.locked_at), "locked_by": _name(db, period.locked_by)},
         "calculation": {
@@ -160,6 +171,7 @@ def build(db: Session, period: ReportingPeriod, user: User) -> dict | None:
             "excluded": res.get("excluded", []),
             "defaults_used": defaults,
         },
+        "cbam": _cbam_brief(res.get("cbam"), products),
         "factors": [{"code": k, "name": names.get(k, k), "value": v.get("value"), "unit": v.get("unit"),
                      "status": v.get("status"), "source": v.get("source")}
                     for k, v in snapshot.items() if k in used],
@@ -188,4 +200,22 @@ def verify(db: Session, raw_code: str) -> dict | None:
         "total_t": float(st.total_t),
         "products": [{"code": a.get("code"), "name": a.get("name"), "see_total": a.get("see_total")}
                      for a in (calc.result or {}).get("allocations", [])] if calc else [],
+        # angka batas CBAM, untuk dicocokkan deklaran dengan berkas komunikasi emisi (XML)
+        "cbam": {"embedded_total_t": cb.get("embedded_total_t"), "verified": (cb.get("verification") or {}).get("verified", False),
+                 "products": [{"code": a.get("code"), "see_total": a.get("see_total")} for a in cb.get("allocations", [])]}
+        if (cb := (calc.result or {}).get("cbam") if calc else None) else None,
+    }
+
+
+def _cbam_brief(cb: dict | None, products: dict) -> dict | None:
+    """Ringkasan batas CBAM untuk pernyataan cetak."""
+    if not cb:
+        return None
+    return {
+        "basis": cb.get("basis"), "determination": cb.get("determination"),
+        "embedded_dir_t": cb.get("embedded_dir_t"), "embedded_indir_t": cb.get("embedded_indir_t"),
+        "embedded_total_t": cb.get("embedded_total_t"), "precursor_t": cb.get("precursor_t"),
+        "verification": cb.get("verification"), "carbon_price": cb.get("carbon_price"),
+        "allocations": [{**a, "cn_code": products[a["code"]].cn_code if a.get("code") in products else None}
+                        for a in cb.get("allocations", [])],
     }

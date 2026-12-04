@@ -11,7 +11,8 @@ import { useSummary } from "@/lib/summary";
 import type { DocumentItem } from "@/lib/types";
 import {
   IconBuilding, IconCalc, IconCheck, IconChevron, IconFactor, IconFile, IconFlow, IconHistory, IconHome, IconInbox,
-  IconLogout, IconMenu, IconReport, IconSeal, IconSearch, IconSettings, IconShield, IconSidebar, IconSwap, IconTable, IconUsers, IconX, LogoMark,
+  IconLogout, IconMenu, IconReport, IconSeal, IconSearch, IconSend, IconSettings, IconShield, IconSidebar, IconSwap, IconTable, IconUsers, IconX,
+  BrandWordmark,
 } from "./Icons";
 import { Badge, Toggles } from "./ui";
 
@@ -29,6 +30,16 @@ function useNav(): NavItem[] {
     if (!isSuperadmin) return;
     superApi.exceptions("pending").then((x) => setPending(x.length)).catch(() => setPending(0));
   }, [isSuperadmin, pathname, epoch]);
+  // pesan belum dibaca: diperiksa saat pindah halaman dan tiap 20 detik
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const pull = () => api<{ unread: number }>("/api/messages/unread").then((x) => alive && setUnread(x.unread)).catch(() => undefined);
+    pull();
+    const id = window.setInterval(pull, 20000);
+    return () => { alive = false; window.clearInterval(id); };
+  }, [pathname, epoch]);
+  const pesan = (group: string): NavItem => ({ href: "/pesan", label: t("Pesan", "Messages"), short: t("Pesan", "Chat"), icon: <IconSend />, group, count: unread, countTone: "info" });
   const st = summary?.document_status ?? {};
   const toCheck = (st.needs_review ?? 0) + (st.rejected ?? 0);
   const submitted = st.validated ?? 0;
@@ -45,12 +56,14 @@ function useNav(): NavItem[] {
       { href: "/superadmin/katalog", label: t("Katalog dokumen", "Document catalogue"), short: t("Katalog", "Catalogue"), icon: <IconFile />, group: g },
       { href: "/superadmin/admin", label: t("Admin peninjau", "Reviewers"), short: t("Admin", "Reviewers"), icon: <IconUsers />, group: a },
       { href: "/superadmin/audit", label: t("Log audit", "Audit log"), short: t("Audit", "Audit"), icon: <IconHistory />, group: a },
+      pesan(a),
       { href: "/pengaturan", label: t("Akun saya", "My account"), short: t("Akun", "Account"), icon: <IconSettings />, group: t("Pengaturan", "Settings") },
     ];
   }
   if (isAdmin) {
     const items: NavItem[] = [
       { href: "/admin", label: t("Perusahaan saya", "My companies"), short: t("Portofolio", "Portfolio"), icon: <IconBuilding />, group: t("Portofolio", "Portfolio") },
+      pesan(t("Portofolio", "Portfolio")),
     ];
     if (company) {
       const g = t("Perusahaan dipilih", "Selected company");
@@ -78,6 +91,7 @@ function useNav(): NavItem[] {
     { href: "/kalkulasi", label: t("Kalkulasi CBAM", "CBAM calculation"), short: t("Hitung", "Calculate"), icon: <IconCalc />, group: t("Emisi", "Emissions") },
     { href: "/laporan", label: t("Tinjauan & laporan", "Review & report"), short: t("Laporan", "Report"), icon: <IconReport />, group: t("Pelaporan", "Reporting") },
     { href: "/pernyataan", label: t("Pernyataan emisi", "Emissions statement"), short: t("Pernyataan", "Statement"), icon: <IconSeal />, group: t("Pelaporan", "Reporting") },
+    pesan(t("Bantuan", "Help")),
     { href: "/pengaturan", label: t("Perusahaan & akun", "Company & account"), short: t("Akun", "Account"), icon: <IconSettings />, group: t("Pengaturan", "Settings") },
   ];
 }
@@ -172,10 +186,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className={`sidebar ${open ? "open" : ""}`} aria-label={t("Navigasi utama", "Main navigation")}>
         <div className="inline nowrap" style={{ justifyContent: "space-between" }}>
           <Link href={home} className="brand">
-            <LogoMark size={26} />
-            <span className="brand-text">
-              <span className="brand-wordmark">KarbonLens</span>
-            </span>
+            <BrandWordmark height={20} />
           </Link>
           <button className="btn ghost icon sm menu-btn" onClick={() => setOpen(false)} aria-label={t("Tutup menu", "Close menu")}><IconX size={18} /></button>
           <button className="btn ghost icon sm compact-btn" onClick={toggleCompact} aria-pressed={compact}
@@ -208,13 +219,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="topbar">
           <button className="btn ghost icon menu-btn" onClick={() => setOpen(true)} aria-label={t("Buka menu", "Open menu")}><IconMenu /></button>
           <Link href={home} className="brand-m">
-            <LogoMark size={24} />
-            <span className="brand-wordmark" style={{ fontSize: 16 }}>KarbonLens</span>
+            <BrandWordmark height={16} />
           </Link>
           <div className="crumbs">
             {company && <span className="hide-s ellipsis" style={{ maxWidth: 260 }}>{company.name}</span>}
             {company && <span className="sep hide-s">/</span>}
-            <b className="ellipsis">{current?.label ?? "KarbonLens"}</b>
+            <b className="ellipsis">{current?.label ?? "V-TEKI"}</b>
           </div>
           <span className="spacer" />
           <PeriodPicker />

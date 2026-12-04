@@ -306,15 +306,31 @@ _add(TypeRules("air", (
           (r"rekening\s*air|tagihan\s*(?:rekening\s*)?air|sambungan|perumda|tirta", 3))))
 
 _add(TypeRules("material", (
-    Rule("material_name", "text", anchors=(r"nama\s*(?:barang|material|bahan)", r"jenis\s*(?:material|bahan)", r"material",
-                                           r"uraian", r"deskripsi", r"description", r"item", r"produk", r"product")),
-    Rule("quantity_t", "number", anchors=(r"kuantitas", r"qty", r"quantity", r"berat", r"netto", r"tonase", r"volume"),
+    # label dua kata ditelan utuh ("Uraian barang"), supaya kata kedua tidak terbaca sebagai nama material
+    Rule("material_name", "text", anchors=(r"nama\s*(?:barang|material|bahan)", r"jenis\s*(?:material|bahan|barang)", r"material",
+                                           r"uraian(?:\s*(?:barang|material|bahan))?", r"deskripsi(?:\s*(?:barang|material))?",
+                                           r"description(?:\s*of\s*goods)?", r"item(?:\s*description)?", r"produk", r"product",
+                                           r"goods")),
+    Rule("quantity_t", "number", anchors=(r"kuantitas", r"qty", r"quantity", r"berat", r"netto", r"tonase", r"volume",
+                                          r"net\s*mass", r"massa\s*bersih"),  # "net mass" = istilah CBAM (Pasal 2a)
          weak=(r"jumlah", r"total"), unit="t", unit_required=True, rng=(0.0001, 1e8), reject=MONEY, primary=True),
     Rule("see_supplier", "number", anchors=(r"\bsee\b", r"emisi\s*tertanam", r"embedded\s*emissions?", r"intensitas\s*emisi",
-                                            r"carbon\s*footprint", r"jejak\s*karbon"), rng=(0, 60), reject=MONEY),
+                                            r"carbon\s*footprint", r"jejak\s*karbon"), rng=(0, 60), reject=MONEY,
+         avoid=(r"langsung", r"direct")),
+    # SEE terpisah (Methodology Act Eq. 57–58) dan kode CN (penentu barang Annex I, Reg. 2025/2083)
+    Rule("see_supplier_dir", "number", anchors=(r"see\s*langsung", r"emisi\s*(?:tertanam\s*)?langsung",
+                                                r"(?<!in)direct\s*(?:embedded\s*|specific\s*)?emissions?", r"see\s*,?\s*dir(?:ect)?\b"),
+         rng=(0, 60), reject=MONEY, avoid=(r"tidak\s*langsung", r"indirect")),
+    Rule("see_supplier_indir", "number", anchors=(r"see\s*tidak\s*langsung", r"emisi\s*(?:tertanam\s*)?tidak\s*langsung",
+                                                  r"indirect\s*(?:embedded\s*|specific\s*)?emissions?", r"see\s*,?\s*indir(?:ect)?\b"),
+         rng=(0, 60), reject=MONEY),
+    Rule("cn_code", "text", anchors=(r"kode\s*cn", r"\bcn\s*code", r"\bcn\b", r"combined\s*nomenclature", r"kode\s*hs",
+                                     r"\bhs\s*code", r"\bhs\b", r"pos\s*tarif", r"\bbtki\b", r"\bahtn\b"),
+         values=r"\b\d{4}(?:[ .]?\d{2}){0,2}\b"),
     Rule("supplier", "text", anchors=(r"pemasok", r"supplier", r"vendor", r"penjual", r"seller"),
          values=r"(?:PT|CV|UD|Koperasi|KUD)\.?\s+[A-Z][\w .&,'-]{2,60}"),
-    Rule("country", "text", anchors=(r"negara\s*asal", r"country\s*of\s*origin", r"origin", r"asal\s*barang", r"asal")),
+    # "country of orig" tanpa akhiran: OCR kadang membaca "origin India" sebagai "origlindia"
+    Rule("country", "text", anchors=(r"negara\s*asal", r"country\s*of\s*orig[a-z]*", r"origin", r"asal\s*barang", r"asal")),
 ), hints=((r"material|bahan\s*baku|bahan\s*kimia", 2), (r"purchase\s*order|\bpo\b", 1.5), (r"sertifikat\s*pemasok|\bsee\b", 3),
           (r"emisi\s*tertanam|embedded", 3), (r"surat\s*jalan", 1), (r"faktur\s*pembelian", 1),
           (r"bahan\s*kimia|kapur|bentonit|kaustik|asam\s*fosfat|garam\s*industri|klinker|semen|baja|aluminium", 2),

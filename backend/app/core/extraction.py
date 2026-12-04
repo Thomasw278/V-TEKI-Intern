@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 
-from .catalog import DOC_TYPE_BY_CODE, DOC_TYPES
+from .catalog import DOC_TYPE_BY_CODE, DOC_TYPES, country_in_text, country_iso
 from .layout import DocLayout, Line, Page, Segment, Word, layout_from_text
 from .rules import (
     ADDITIVE, ID_CONTEXT_RE, MONEY_BEFORE_RE, MONEY_HEADER_RE, MONTH_NAME_RE, MONTHS, N_STANDARD, NPK_GRADE_RE, RATE_AFTER_RE,
@@ -390,6 +390,11 @@ def _combine(cands: list[Cand], layout: DocLayout) -> FieldResult | None:
                        layout.bbox(best.page, best.words), "+".join(methods[:3]), alts)
 
 
+# Field yang nilainya di luar rentang dibuang, bukan sekadar diturunkan keyakinannya: SEE > 60 t CO2e/t tidak ada
+# di barang mana pun, dan angka seperti itu langsung melipatgandakan emisi tertanam CBAM.
+HARD_RANGE = frozenset({"see_supplier", "see_supplier_dir", "see_supplier_indir"})
+
+
 def _convert(rule: Rule, n: Num, inherited: tuple[str, Decimal, str] | None) -> tuple[Decimal, float, str] | None:
     """Nilai dalam satuan target field + faktor skor dari kecocokan satuan."""
     if n.money or n.rate:
@@ -416,6 +421,8 @@ def _convert(rule: Rule, n: Num, inherited: tuple[str, Decimal, str] | None) -> 
     if rule.key == "ch4_fraction" and val > 1:
         val = val / 100
     if rule.rng and not (rule.rng[0] <= float(val) <= rule.rng[1]):
+        if rule.key in HARD_RANGE:
+            return None  # mustahil secara fisik (mis. SEE 7.308 t CO2e/t = kode HS yang salah baca)
         f *= 0.25
     if not n.unit_dim and n.value == n.value.to_integral() and 1990 <= n.value <= 2100 and "." not in n.raw and "," not in n.raw:
         if n.year_ctx:
@@ -478,6 +485,8 @@ class Extractor:
         self.notes: list[str] = []
         anchors_all = tuple(a for r in self.rules for a in r.anchors)
         self._any_anchor = _rx(anchors_all)
+        # label lain di dalam nilai teks (OCR menyatukan dua pasangan label–nilai: "Rangka baja Pos tarif (HS)")
+        self._label_rx = _rx(tuple(a for a in anchors_all if r"\s" in a))
 
     # ------------------------------------------------------------------ angka (kunci–nilai)
     def kv_number(self, rule: Rule) -> list[Cand]:
@@ -640,6 +649,11 @@ class Extractor:
                                                       w.words_in(m.start(), m.end()), f"{v.text}  ↓  {w.text}"))
                 elif am:
                     val, words, method, snip = self._text_after(views, li, v, am)
+                    if rule.key == "country" and not (val and country_iso(val)):
+                        # OCR kadang menempelkan nilai ke label ("Country of origlindia"): cari nama negara di baris itu
+                        found = country_in_text(v.text[am.start():])
+                        if found:
+                            val, method, words, snip = found, "kanan", v.words_in(am.start(), len(v.text)), v.text
                     if val:
                         cands.append(Cand(rule.key, val, 0.86 if method == "kanan" else 0.74, method, v.page.number, words, snip))
         if rule.key == "supplier" and not cands:
@@ -651,14 +665,23 @@ class Extractor:
                     break
         return cands
 
+    def _cut_label(self, text: str) -> str:
+        """Potong nilai di depan label dua kata atau lebih milik field lain ("… Pos tarif (HS)", "… CN code")."""
+        if not self._label_rx:
+            return text
+        for m in self._label_rx.finditer(text.lower()):
+            if m.start() > 0 and " " in m.group(0).strip():
+                return text[:m.start()].strip(" :=-–.,;(")
+        return text
+
     def _text_after(self, views, li, v: View, am) -> tuple[str, list[Word], str, str]:
         seg = v.seg_at(am.start())
         s_end = v.seg_spans[seg][1]
-        tail = v.text[am.end():s_end].strip(" :=-–.\t")
+        tail = self._cut_label(v.text[am.end():s_end].strip(" :=-–.\t"))
         if len(tail) >= 2:
             return tail[:80], v.words_in(am.end(), s_end), "kanan", v.text
         if seg + 1 < len(v.seg_spans):
-            t = v.seg_text(seg + 1).strip(" :=-–.")
+            t = self._cut_label(v.seg_text(seg + 1).strip(" :=-–."))
             if t:
                 a, b = v.seg_spans[seg + 1]
                 return t[:80], v.words_in(a, b), "kanan", v.text
@@ -1370,6 +1393,17 @@ def extract(layout: DocLayout, type_code: str, products: list[tuple[str, str]] |
                 if "product_t" not in it:
                     it["product_code"] = FieldResult("product_code", r.key[:-2].upper(), "", fr.confidence, fr.snippet, fr.page, fr.bbox, fr.method)
                     it["product_t"] = FieldResult("product_t", fr.value, "t", fr.confidence, fr.snippet, fr.page, fr.bbox, fr.method, fr.alternatives)
+    if type_code == "material":
+        # SEE total yang bertentangan dengan rinciannya biasanya angka lain yang salah tangkap (mis. kuantitas di bawah
+        # judul "…EMISI TERTANAM…"). Rincian langsung/tidak langsung lebih spesifik, jadi total yang tidak cocok dibuang.
+        for it in res.items:
+            parts = [it[k].value for k in ("see_supplier_dir", "see_supplier_indir") if k in it]
+            if parts and "see_supplier" in it:
+                try:
+                    if abs(sum(Decimal(p) for p in parts) - Decimal(it["see_supplier"].value)) > Decimal("0.01"):
+                        it.pop("see_supplier")
+                except (InvalidOperation, TypeError):
+                    it.pop("see_supplier")
     return res
 
 

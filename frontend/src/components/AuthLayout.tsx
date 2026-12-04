@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useT } from "@/lib/i18n";
 import { DotField } from "./LandingParts";
-import { Brand, Toggles } from "./ui";
+import { Brand, BrandLogo, Toggles } from "./ui";
 
 /** Kerangka halaman masuk & daftar: panel merek di kiri (desktop), formulir di kanan. */
 export function AuthLayout({ children, wide }: { children: ReactNode; wide?: boolean }) {
@@ -13,7 +13,7 @@ export function AuthLayout({ children, wide }: { children: ReactNode; wide?: boo
     <div className="auth">
       <aside className="auth-side">
         <DotField />
-        <Link href="/" className="brand" style={{ color: "var(--band-ink)" }}><Brand size={28} /></Link>
+        <Link href="/" className="brand" style={{ color: "var(--band-ink)" }}><BrandLogo height={112} /></Link>
         <div className="quote">
           <span className="w3-label"><i>CBAM</i>{t("Emisi tertanam produk", "Embedded product emissions")}</span>
           <h2>{t("Setiap angka emisi", "Every emission figure")} <span className="dim">{t("bisa ditunjukkan asalnya.", "can show where it came from.")}</span></h2>
@@ -30,11 +30,11 @@ export function AuthLayout({ children, wide }: { children: ReactNode; wide?: boo
       </aside>
       <main className="auth-main">
         <div className="auth-top">
-          <Link href="/" className="brand"><Brand size={26} /></Link>
+          <Link href="/" className="brand"><Brand height={20} /></Link>
           <Toggles />
         </div>
         <div className="auth-body"><div className={`auth-card ${wide ? "wide" : ""} anim-rise`}>{children}</div></div>
-        <p className="auth-foot">© {new Date().getFullYear()} KarbonLens · {t("Data setiap perusahaan terpisah dan terenkripsi saat dikirim.", "Each company's data is isolated and encrypted in transit.")}</p>
+        <p className="auth-foot">© {new Date().getFullYear()} V-TEKI · {t("Data setiap perusahaan terpisah dan terenkripsi saat dikirim.", "Each company's data is isolated and encrypted in transit.")}</p>
       </main>
     </div>
   );

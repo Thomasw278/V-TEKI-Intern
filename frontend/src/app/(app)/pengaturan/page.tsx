@@ -1,8 +1,9 @@
 "use client";
 
+import { COMPANY_SECTORS } from "@/lib/sectors";
 import { useEffect, useState, type FormEvent } from "react";
 import { IconPlus, IconTrash } from "@/components/Icons";
-import { Badge, Button, Empty, ErrorBox, Loading, PageHead, useLoad, useToast } from "@/components/ui";
+import { Badge, Button, Dialog, Empty, ErrorBox, Loading, PageHead, useLoad, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
 import { initials, num, periodLabel, roleLabel, toDecimal, when } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -70,7 +71,8 @@ function ProfileTab({ editable }: { editable: boolean }) {
     setBusy(true);
     try {
       const { id: _id, created_at: _c, ...body } = form;
-      await api<Company>("/api/company", { method: "PUT", body: { ...body, legal_id: body.legal_id || null, postal_code: body.postal_code || null, phone: body.phone || null } });
+      await api<Company>("/api/company", { method: "PUT", body: { ...body, legal_id: body.legal_id || null, postal_code: body.postal_code || null, phone: body.phone || null,
+        main_activity: body.main_activity || null, parent_company: body.parent_company || null, parent_legal_id: body.parent_legal_id || null } });
       toast(t("Profil perusahaan disimpan", "Company profile saved"));
       reloadCompany();
     } catch (err) {
@@ -94,13 +96,28 @@ function ProfileTab({ editable }: { editable: boolean }) {
           <div className="form-grid">
             {text("name", t("Nama perusahaan", "Company name"), true)}
             {text("legal_id", t("NPWP / NIB", "Tax / business ID"))}
-            {text("sector", t("Sektor", "Sector"))}
+            <div className="field"><label htmlFor="co-sector">{t("Sektor", "Sector")}</label>
+              <select id="co-sector" className="select" disabled={!editable} value={form.sector ?? ""} onChange={(e) => set("sector", e.target.value as never)}>
+                {!form.sector && <option value="">{t("— Pilih sektor —", "— Choose sector —")}</option>}
+                {form.sector && !COMPANY_SECTORS.some(([id]) => id === form.sector) && <option value={form.sector}>{form.sector}</option>}
+                {COMPANY_SECTORS.map(([id, en]) => <option key={id} value={id}>{t(id, en)}</option>)}
+              </select></div>
             <div className="field full"><label htmlFor="co-address">{t("Alamat", "Address")}</label>
               <textarea id="co-address" className="textarea" rows={2} disabled={!editable} value={form.address ?? ""} onChange={(e) => set("address", e.target.value)} /></div>
             {text("province", t("Provinsi", "Province"))}
             {text("city", t("Kabupaten / kota", "Regency / city"))}
             {text("postal_code", t("Kode pos", "Postal code"))}
             {text("phone", t("Telepon", "Phone"))}
+          </div>
+        </div>
+        <div>
+          <h2 style={{ fontSize: 16.5, marginBottom: 4 }}>{t("Registrasi operator CBAM", "CBAM operator registration")}</h2>
+          <p className="tiny muted" style={{ marginBottom: 14 }}>{t("Diminta saat operator mendaftar di registri CBAM dan ikut di berkas XML komunikasi emisi (Reg. (EU) 2025/2083 Pasal 3(31), 10(2)). Koordinat pabrik diisi di tab Fasilitas.",
+            "Requested when the operator registers in the CBAM registry and included in the XML emissions communication (Reg. (EU) 2025/2083 Art. 3(31), 10(2)). Mill coordinates are set in the Facilities tab.")}</p>
+          <div className="form-grid">
+            {text("main_activity", t("Kegiatan ekonomi utama instalasi", "Main economic activity of the installation"), true)}
+            {text("parent_company", t("Entitas pengendali / induk (bila ada)", "Controlling entity / parent (if any)"))}
+            {text("parent_legal_id", t("Nomor registrasi induk", "Parent registration number"))}
           </div>
         </div>
         <div>
@@ -150,23 +167,50 @@ function FacilityTab({ editable }: { editable: boolean }) {
   const { epoch } = useSession();
   const toast = useToast();
   const { data, error, loading, reload } = useLoad(() => api<Facility[]>("/api/company/facilities"), [epoch]);
-  const [f, setF] = useState({ name: "", type: "pabrik", size: "", soil_type: "mineral" });
+  const [f, setF] = useState({ name: "", type: "pabrik", size: "", soil_type: "mineral", lat: "", lon: "" });
   const [busy, setBusy] = useState(false);
+  const [geo, setGeo] = useState<{ x: Facility; lat: string; lon: string } | null>(null);
   if (loading && !data) return <Loading rows={1} />;
   if (error) return <ErrorBox error={error} onRetry={() => reload()} />;
   const TYPE: Record<string, string> = { kebun: t("Kebun", "Plantation"), pabrik: t("Pabrik", "Mill"), gudang: t("Gudang", "Warehouse") };
 
+  /** Koordinat → string 6 desimal untuk API (Pasal 10(2)(b)); kosong → null; di luar rentang → false. */
+  const coord = (v: string, max: number): string | null | false => {
+    if (!v.trim()) return null;
+    const n = Number(v.trim().replace(",", "."));
+    return Number.isFinite(n) && Math.abs(n) <= max ? n.toFixed(6) : false;
+  };
   const add = async (e: FormEvent) => {
     e.preventDefault();
     if (f.name.trim().length < 2) return toast(t("Nama fasilitas minimal 2 karakter", "Facility name needs at least 2 characters"), "error");
+    const lat = coord(f.lat, 90), lon = coord(f.lon, 180);
+    if (lat === false || lon === false) return toast(t("Lintang −90…90 dan bujur −180…180, desimal dengan titik", "Latitude −90…90 and longitude −180…180, decimal point"), "error");
     setBusy(true);
     try {
       await api("/api/company/facilities", { body: {
         name: f.name.trim(), type: f.type, soil_type: f.type === "kebun" ? f.soil_type : null,
         area_ha: f.type === "kebun" ? toDecimal(f.size) : null, capacity_tph: f.type === "pabrik" ? toDecimal(f.size) : null,
+        latitude: lat, longitude: lon,
       } });
-      setF({ name: "", type: "pabrik", size: "", soil_type: "mineral" });
+      setF({ name: "", type: "pabrik", size: "", soil_type: "mineral", lat: "", lon: "" });
       toast(t("Fasilitas ditambahkan", "Facility added"));
+      reload(true);
+    } catch (err) {
+      toast((err as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveGeo = async () => {
+    if (!geo) return;
+    const lat = coord(geo.lat, 90), lon = coord(geo.lon, 180);
+    if (lat === false || lon === false) return toast(t("Lintang −90…90 dan bujur −180…180, desimal dengan titik", "Latitude −90…90 and longitude −180…180, decimal point"), "error");
+    const { id: _id, ...rest } = geo.x;
+    setBusy(true);
+    try {
+      await api(`/api/company/facilities/${geo.x.id}`, { method: "PUT", body: { ...rest, latitude: lat, longitude: lon } });
+      setGeo(null);
+      toast(t("Koordinat disimpan", "Coordinates saved"));
       reload(true);
     } catch (err) {
       toast((err as Error).message, "error");
@@ -190,7 +234,7 @@ function FacilityTab({ editable }: { editable: boolean }) {
         {(data ?? []).length === 0 ? <Empty title={t("Belum ada fasilitas", "No facilities yet")} /> : (
           <div className="table-wrap">
             <table className="table cards">
-              <thead><tr><th>{t("Nama", "Name")}</th><th>{t("Jenis", "Type")}</th><th className="num">{t("Ukuran", "Size")}</th><th>{t("Tanah", "Soil")}</th>{editable && <th />}</tr></thead>
+              <thead><tr><th>{t("Nama", "Name")}</th><th>{t("Jenis", "Type")}</th><th className="num">{t("Ukuran", "Size")}</th><th>{t("Tanah", "Soil")}</th><th>{t("Koordinat", "Coordinates")}</th>{editable && <th />}</tr></thead>
               <tbody>
                 {(data ?? []).map((x) => (
                   <tr key={x.id}>
@@ -198,7 +242,13 @@ function FacilityTab({ editable }: { editable: boolean }) {
                     <td data-label={t("Jenis", "Type")}>{TYPE[x.type] ?? x.type}</td>
                     <td data-label={t("Ukuran", "Size")} className="num">{x.area_ha ? `${num(Number(x.area_ha))} ha` : x.capacity_tph ? `${num(Number(x.capacity_tph))} t/${t("jam", "h")}` : "—"}</td>
                     <td data-label={t("Tanah", "Soil")}>{x.soil_type ?? "—"}</td>
-                    {editable && <td style={{ textAlign: "right" }}><button type="button" className="btn ghost icon sm" onClick={() => remove(x)} aria-label={t(`Hapus ${x.name}`, `Delete ${x.name}`)}><IconTrash size={15} /></button></td>}
+                    <td data-label={t("Koordinat", "Coordinates")} className="mono small">
+                      {x.latitude != null && x.longitude != null ? `${Number(x.latitude).toFixed(6)}, ${Number(x.longitude).toFixed(6)}`
+                        : x.type === "pabrik" ? <Badge tone="warn">{t("Belum diisi", "Missing")}</Badge> : "—"}
+                    </td>
+                    {editable && <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      <Button size="sm" variant="ghost" onClick={() => setGeo({ x, lat: x.latitude ?? "", lon: x.longitude ?? "" })}>{t("Koordinat", "Coordinates")}</Button>
+                      <button type="button" className="btn ghost icon sm" onClick={() => remove(x)} aria-label={t(`Hapus ${x.name}`, `Delete ${x.name}`)}><IconTrash size={15} /></button></td>}
                   </tr>
                 ))}
               </tbody>
@@ -216,6 +266,10 @@ function FacilityTab({ editable }: { editable: boolean }) {
                 <option value="kebun">{TYPE.kebun}</option><option value="pabrik">{TYPE.pabrik}</option><option value="gudang">{TYPE.gudang}</option></select></div>
             {f.type !== "gudang" && <div className="field"><label>{f.type === "kebun" ? t("Luas (ha)", "Area (ha)") : t("Kapasitas (t TBS/jam)", "Capacity (t FFB/h)")}</label>
               <input className="input num" inputMode="decimal" value={f.size} onChange={(e) => setF({ ...f, size: e.target.value })} /></div>}
+            <div className="field"><label>{t("Lintang (6 desimal)", "Latitude (6 decimals)")}</label>
+              <input className="input num" inputMode="decimal" placeholder="0.512346" value={f.lat} onChange={(e) => setF({ ...f, lat: e.target.value })} /></div>
+            <div className="field"><label>{t("Bujur (6 desimal)", "Longitude (6 decimals)")}</label>
+              <input className="input num" inputMode="decimal" placeholder="101.447779" value={f.lon} onChange={(e) => setF({ ...f, lon: e.target.value })} /></div>
             {f.type === "kebun" && <div className="field"><label>{t("Jenis tanah", "Soil type")}</label>
               <select className="select" value={f.soil_type} onChange={(e) => setF({ ...f, soil_type: e.target.value })}>
                 <option value="mineral">{t("Mineral", "Mineral")}</option><option value="gambut">{t("Gambut", "Peat")}</option><option value="campuran">{t("Campuran", "Mixed")}</option></select></div>}
@@ -223,6 +277,15 @@ function FacilityTab({ editable }: { editable: boolean }) {
           <div className="inline" style={{ justifyContent: "flex-end", marginTop: 16 }}><Button type="submit" variant="primary" loading={busy}><IconPlus size={15} />{t("Tambah", "Add")}</Button></div>
         </form>
       )}
+      <Dialog open={!!geo} title={geo ? t(`Koordinat ${geo.x.name}`, `Coordinates of ${geo.x.name}`) : ""} onClose={() => setGeo(null)}
+        actions={<><Button variant="ghost" onClick={() => setGeo(null)}>{t("Batal", "Cancel")}</Button><Button variant="primary" loading={busy} onClick={saveGeo}>{t("Simpan", "Save")}</Button></>}>
+        <p className="tiny muted">{t("Lokasi instalasi untuk registri CBAM, lintang dan bujur dengan 6 desimal (Reg. (EU) 2025/2083 Pasal 10(2)(b)).",
+          "Installation location for the CBAM registry, latitude and longitude with 6 decimals (Reg. (EU) 2025/2083 Art. 10(2)(b)).")}</p>
+        <label className="field"><span className="label">{t("Lintang", "Latitude")}</span>
+          <input className="input num" inputMode="decimal" value={geo?.lat ?? ""} onChange={(e) => geo && setGeo({ ...geo, lat: e.target.value })} autoFocus /></label>
+        <label className="field"><span className="label">{t("Bujur", "Longitude")}</span>
+          <input className="input num" inputMode="decimal" value={geo?.lon ?? ""} onChange={(e) => geo && setGeo({ ...geo, lon: e.target.value })} /></label>
+      </Dialog>
     </div>
   );
 }

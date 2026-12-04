@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LogoMark } from "@/components/Icons";
+import { BrandLogo, BrandWordmark } from "@/components/Icons";
 import { longDate, num, sig } from "@/lib/format";
 import { useLang } from "@/lib/i18n";
 import type { StatementData } from "@/lib/types";
@@ -12,7 +12,7 @@ import "@/app/statement.css";
  *
  * Isi disusun sebagai blok-blok (kop, identitas, hasil, tabel, …). Setelah huruf dimuat, tinggi setiap
  * blok diukur lalu blok dibagi ke lembar A4 secara berurutan. Setiap lembar mendapat bingkai, watermark
- * segel KarbonLens, kop berjalan, dan nomor halaman "X dari N". Cetak = lembar yang sama persis.
+ * segel V-TEKI, kop berjalan, dan nomor halaman "X dari N". Cetak = lembar yang sama persis.
  */
 
 type T = (id: string, en: string) => string;
@@ -94,7 +94,7 @@ export function StatementDocument({ data, origin, onLayout }: {
             <div className="sd-frame" aria-hidden="true"><i /><i /><i /><i /></div>
             {p > 0 && (
               <header className="sd-run">
-                <span className="sd-run-brand"><LogoMark size={15} /><b>KarbonLens</b><span>{t("Pernyataan emisi tertanam", "Embedded emissions statement")}</span></span>
+                <span className="sd-run-brand"><BrandWordmark height={11} /><span>{t("Pernyataan emisi tertanam", "Embedded emissions statement")}</span></span>
                 <span>{data.company.name} · {data.number}</span>
               </header>
             )}
@@ -102,7 +102,7 @@ export function StatementDocument({ data, origin, onLayout }: {
               {idx.map((i) => <div key={blocks[i].key} className="sd-block">{blocks[i].node}</div>)}
             </div>
             <footer className="sd-foot">
-              <span>KarbonLens · {data.number}</span>
+              <span>V-TEKI · {data.number}</span>
               <span className="sd-foot-mid">{final && data.code ? `${t("Kode verifikasi", "Verification code")} ${data.code}` : t("Draf · bukan untuk pelaporan resmi", "Draft · not for official reporting")}</span>
               <span>{t(`Halaman ${p + 1} dari ${total}`, `Page ${p + 1} of ${total}`)}</span>
             </footer>
@@ -115,9 +115,9 @@ export function StatementDocument({ data, origin, onLayout }: {
 
 /* ------------------------------------------------------------------ hiasan lembar */
 
-/** Watermark: segel melingkar dengan teks KarbonLens dan tanda merek di tengah. */
+/** Watermark: segel melingkar dengan teks V-TEKI dan logo V-TEKI di tengah. */
 function Watermark({ id, year, t }: { id: string; year: number; t: T }) {
-  const ring = `KARBONLENS ✦ ${t("PERNYATAAN EMISI TERTANAM", "EMBEDDED EMISSIONS STATEMENT")} ✦ ${t("PERIODE", "PERIOD")} ${year} ✦ `;
+  const ring = `V-TEKI ✦ ${t("PERNYATAAN EMISI TERTANAM", "EMBEDDED EMISSIONS STATEMENT")} ✦ ${t("PERIODE", "PERIOD")} ${year} ✦ `;
   return (
     <svg className="sd-wm" viewBox="0 0 400 400" aria-hidden="true">
       <defs><path id={id} d="M200,200 m-158,0 a158,158 0 1,1 316,0 a158,158 0 1,1 -316,0" /></defs>
@@ -128,22 +128,18 @@ function Watermark({ id, year, t }: { id: string; year: number; t: T }) {
       <text fill="currentColor" fontSize="17" fontWeight="700" letterSpacing="3" style={{ fontFamily: "var(--font)" }}>
         <textPath href={`#${id}`} textLength="985" lengthAdjust="spacing">{ring}</textPath>
       </text>
-      <g transform="translate(120 112) scale(5)" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-        <g strokeWidth="1.6">
-          <path d="M 4 10.5 V 5.5 A 1.5 1.5 0 0 1 5.5 4 H 10.5" /><path d="M 21.5 4 H 26.5 A 1.5 1.5 0 0 1 28 5.5 V 10.5" />
-          <path d="M 4 21.5 V 26.5 A 1.5 1.5 0 0 0 5.5 28 H 10.5" /><path d="M 21.5 28 H 26.5 A 1.5 1.5 0 0 0 28 26.5 V 21.5" />
-        </g>
-        <path d="M 8 11.5 C 12 9.5 18 13.5 24 10.5" strokeWidth="1.1" /><path d="M 8 16 C 13 13.5 17 18.5 24 15.5" strokeWidth="1.4" />
-        <path d="M 8 20.5 C 13.5 18 18.5 23 24 21" strokeWidth="1.1" />
-      </g>
-      <text x="200" y="300" textAnchor="middle" fill="currentColor" fontSize="30" style={{ fontFamily: "var(--display)" }}>KarbonLens</text>
+      {/* logo V-TEKI di tengah segel, diwarnai currentColor lewat mask (ikut tinta watermark & tercetak) */}
+      <mask id={`${id}-logo`} maskUnits="userSpaceOnUse" x="0" y="0" width="400" height="400">
+        <image href="/brand/vteki-logo-mark.png" x="112" y="137" width="176" height="126" />
+      </mask>
+      <rect x="112" y="137" width="176" height="126" fill="currentColor" mask={`url(#${id}-logo)`} />
     </svg>
   );
 }
 
 /** Cap pengesahan elektronik di kotak tanda tangan admin peninjau (hanya pernyataan final). */
 function Seal({ year, date, t }: { year: number; date: string; t: T }) {
-  const ring = `${t("DISAHKAN ELEKTRONIK", "ELECTRONICALLY ENDORSED")} ✦ KARBONLENS ✦ `;
+  const ring = `${t("DISAHKAN ELEKTRONIK", "ELECTRONICALLY ENDORSED")} ✦ V-TEKI ✦ `;
   return (
     <svg className="sd-seal" viewBox="0 0 200 200" aria-hidden="true">
       <defs><path id="sd-seal-ring" d="M100,100 m-74,0 a74,74 0 1,1 148,0 a74,74 0 1,1 -148,0" /></defs>
@@ -201,8 +197,8 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
     <>
       <div className="sd-mast">
         <div className="sd-brand">
-          <LogoMark size={34} />
-          <div><b>KarbonLens</b><span>{t("Platform perhitungan emisi tertanam produk", "Embedded product emissions platform")}</span></div>
+          <BrandLogo height={58} />
+          <div><span>{t("Platform perhitungan emisi tertanam produk", "Embedded product emissions platform")}</span></div>
         </div>
         <dl className="sd-meta">
           <dt>{t("Nomor", "Number")}</dt><dd className="mono">{d.number}</dd>
@@ -210,7 +206,7 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
           <dt>{t("Revisi", "Revision")}</dt><dd>{d.period.revision}</dd>
         </dl>
       </div>
-      <div className="sd-micro" aria-hidden="true">{`KARBONLENS · ${d.number} · ${d.code ?? t("DRAF", "DRAFT")} · `.repeat(8)}</div>
+      <div className="sd-micro" aria-hidden="true">{`V-TEKI · ${d.number} · ${d.code ?? t("DRAF", "DRAFT")} · `.repeat(8)}</div>
       <div className="sd-title">
         <div className="sd-kicker">{t(`Periode pelaporan 1 Januari – 31 Desember ${y}`, `Reporting period 1 January – 31 December ${y}`)}</div>
         <h1>{t("Pernyataan Hasil Perhitungan", "Statement of Embedded")}<br />{t("Emisi Tertanam", "Emissions Calculation Results")}</h1>
@@ -239,8 +235,8 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
       <p>{t("Dengan ini dinyatakan bahwa emisi tertanam (", "This statement sets out the embedded emissions (")}<em>embedded emissions</em>
         {t(") atas produk yang dihasilkan oleh ", ") of products manufactured by ")}<b>{co.name}</b>
         {t(" selama periode pelaporan ", " during the reporting period ")}<b>{t(`1 Januari – 31 Desember ${y}`, `1 January – 31 December ${y}`)}</b>
-        {t(" telah dihitung melalui platform KarbonLens. Perhitungan memakai data aktivitas dari dokumen operasional yang diajukan perusahaan dan ditinjau oleh admin peninjau yang ditugaskan, dengan pendekatan yang mengacu pada metodologi Mekanisme Penyesuaian Karbon Perbatasan Uni Eropa (",
-          ", as calculated on the KarbonLens platform. The calculation uses activity data from operational documents submitted by the company and reviewed by its assigned reviewer, following an approach based on the methodology of the European Union ")}
+        {t(" telah dihitung melalui platform V-TEKI. Perhitungan memakai data aktivitas dari dokumen operasional yang diajukan perusahaan dan ditinjau oleh admin peninjau yang ditugaskan, dengan pendekatan yang mengacu pada metodologi Mekanisme Penyesuaian Karbon Perbatasan Uni Eropa (",
+          ", as calculated on the V-TEKI platform. The calculation uses activity data from operational documents submitted by the company and reviewed by its assigned reviewer, following an approach based on the methodology of the European Union ")}
         <em>Carbon Border Adjustment Mechanism</em>{t(", CBAM). Rincian hasil perhitungan disajikan pada bagian-bagian berikut.", " (CBAM). The results are set out in the sections below.")}</p>
     </div>
   )));
@@ -252,9 +248,11 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
       <dt>{t("NPWP / NIB", "Tax / business ID")}</dt><dd>{co.legal_id || "—"}</dd>
       <dt>{t("Alamat", "Address")}</dt><dd>{address ? `${address}, Indonesia` : "—"}</dd>
       <dt>{t("Sektor", "Sector")}</dt><dd>{co.sector || "—"}</dd>
+      {co.main_activity && <><dt>{t("Kegiatan utama", "Main activity")}</dt><dd>{co.main_activity}</dd></>}
+      {co.parent_company && <><dt>{t("Entitas induk", "Parent entity")}</dt><dd>{co.parent_company}</dd></>}
       <dt>{t("Instalasi", "Installations")}</dt>
       <dd>{d.facilities.length ? d.facilities.map((f, i) => (
-        <Fragment key={i}>{i > 0 && "; "}{f.name} <span className="sd-soft">({facType(f.type)}{f.capacity_tph ? `, ${num(f.capacity_tph)} ${t("t TBS/jam", "t FFB/h")}` : ""}{f.area_ha ? `, ${num(f.area_ha)} ha` : ""})</span></Fragment>
+        <Fragment key={i}>{i > 0 && "; "}{f.name} <span className="sd-soft">({facType(f.type)}{f.capacity_tph ? `, ${num(f.capacity_tph)} ${t("t TBS/jam", "t FFB/h")}` : ""}{f.area_ha ? `, ${num(f.area_ha)} ha` : ""}{f.latitude != null && f.longitude != null ? `, ${f.latitude.toFixed(6)}, ${f.longitude.toFixed(6)}` : ""})</span></Fragment>
       )) : "—"}</dd>
       <dt>{t("Kalkulasi", "Calculation")}</dt>
       <dd>{t(`Versi ${c.version}`, `Version ${c.version}`)} · {longDate(c.created_at)}{c.created_by ? ` · ${c.created_by}` : ""}</dd>
@@ -319,7 +317,44 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
       {t(". SEE total merupakan penjumlahan SEE langsung dan SEE tidak langsung; emisi hulu termasuk dalam SEE langsung.", ". Total SEE is the sum of direct and indirect SEE; upstream emissions are included in direct SEE.")}</p>,
   ]);
 
-  /* 4. rincian komponen */
+  /* 4. batas CBAM (Reg. 2023/956 diubah Reg. 2025/2083) — angka yang dikirim ke deklaran lewat berkas XML */
+  const cb = d.cbam;
+  if (cb) {
+    const ver = cb.verification;
+    const cp = cb.carbon_price;
+    section("cbam", t("Emisi tertanam menurut batas CBAM", "Embedded emissions within the CBAM boundary"), [
+      <p key="p">{t("Menurut batas CBAM (hanya instalasi pabrik, hanya CO₂, prekursor Annex I dari negara di luar EU ETS, alokasi massa), emisi tertanam periode ini adalah ",
+        "Within the CBAM boundary (mill installation only, CO₂ only, Annex I precursors from outside the EU ETS, mass allocation), embedded emissions for this period are ")}
+        <b>{num(cb.embedded_total_t)} t CO₂e</b>{t(": langsung ", ": direct ")}{num(cb.embedded_dir_t)} t{t(", tidak langsung ", ", indirect ")}{num(cb.embedded_indir_t)} t
+        {cb.precursor_t ? t(`, termasuk prekursor ${num(cb.precursor_t)} t`, `, including precursors of ${num(cb.precursor_t)} t`) : ""}.</p>,
+      <table key="tb" className="sd-table sd-see">
+        <thead><tr>
+          <th>{t("Produk", "Product")}</th><th>{t("Kode CN", "CN code")}</th><th className="sd-r">AL (t)</th>
+          <th className="sd-r">{t("SEE langsung", "Direct SEE")}</th><th className="sd-r">{t("SEE tidak langsung", "Indirect SEE")}</th>
+          <th className="sd-r">{t("SEE total", "Total SEE")}</th><th className="sd-r">{t("Harga karbon (EUR/t)", "Carbon price (EUR/t)")}</th>
+        </tr></thead>
+        <tbody>
+          {cb.allocations.map((a) => (
+            <tr key={a.code}>
+              <td><b>{a.code}</b><span className="sd-sub">{a.name}</span></td><td className="mono">{a.cn_code || "—"}</td>
+              <td className="sd-r">{num(a.tonnes, 1)}</td><td className="sd-r">{num(a.see_dir, 5)}</td><td className="sd-r">{num(a.see_indir, 5)}</td>
+              <td className="sd-r sd-seev">{num(a.see_total, 5)}</td><td className="sd-r">{num(a.carbon_price_eur_per_t ?? 0, 2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>,
+      <dl key="dl" className="sd-id">
+        <dt>{t("Penentuan emisi", "Determination")}</dt><dd>{cb.determination === "default" ? t("Nilai bawaan", "Default values") : t("Data aktual instalasi (Pasal 7(2)(a))", "Actual installation data (Art. 7(2)(a))")}</dd>
+        <dt>{t("Verifikasi", "Verification")}</dt>
+        <dd>{ver?.verified ? `${ver.verifier_name} · ${t("akreditasi", "accreditation")} ${ver.accreditation_id} · ${longDate(ver.report_date ?? null)}` : t("Belum diverifikasi verifikator terakreditasi (Pasal 8(1))", "Not yet verified by an accredited verifier (Art. 8(1))")}</dd>
+        <dt>{t("Harga karbon dibayar", "Carbon price paid")}</dt>
+        <dd>{cp?.status === "paid" ? t(`EUR ${num(cp.paid_eur_total, 2)} untuk ${num(cp.covered_t, 1)} t CO₂e (efektif ${num(cp.effective_eur_per_t, 2)} EUR/t)`, `EUR ${num(cp.paid_eur_total, 2)} for ${num(cp.covered_t, 1)} t CO₂e (effective ${num(cp.effective_eur_per_t, 2)} EUR/t)`)
+          : cp?.status === "none" ? t("Tidak ada (dinyatakan nol)", "None (stated as zero)") : t("Belum dinyatakan", "Not stated")}</dd>
+      </dl>,
+    ]);
+  }
+
+  /* 5. rincian komponen */
   section("lines", t("Rincian komponen emisi", "Emission components"), [
     <table key="tb" className="sd-table">
       <thead><tr>
@@ -341,18 +376,18 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
     ...(hasDefaultLine ? [<p key="dag" className="sd-note">† {t("Komponen ini memakai nilai bawaan literatur karena data dokumen tidak tersedia.", "This component uses a literature default because document data is not available.")}</p>] : []),
   ]);
 
-  /* 5. batas & cakupan */
+  /* 6. batas & cakupan */
   section("scope", t("Batas dan cakupan perhitungan", "Calculation boundary and coverage"), [
     ...(c.excluded.length ? [
-      <p key="p">{t("Kategori berikut dinyatakan tidak berlaku untuk instalasi ini dan dikeluarkan dari batas perhitungan. Kategori yang dikecualikan tidak diisi dengan nilai nol, melainkan tidak dihitung sama sekali; alasan dan pihak yang menetapkannya tercatat dalam log audit KarbonLens.",
-        "The following categories do not apply to this installation and are outside the calculation boundary. Excluded categories are not filled with zero; they are not calculated at all. The reason and the person who set the status are recorded in the KarbonLens audit log.")}</p>,
+      <p key="p">{t("Kategori berikut dinyatakan tidak berlaku untuk instalasi ini dan dikeluarkan dari batas perhitungan. Kategori yang dikecualikan tidak diisi dengan nilai nol, melainkan tidak dihitung sama sekali; alasan dan pihak yang menetapkannya tercatat dalam log audit V-TEKI.",
+        "The following categories do not apply to this installation and are outside the calculation boundary. Excluded categories are not filled with zero; they are not calculated at all. The reason and the person who set the status are recorded in the V-TEKI audit log.")}</p>,
       <ul key="ul" className="sd-list">
         {c.excluded.map((x) => (
           <li key={x.code}><b>{x.name}</b>{x.reason ? ` — ${x.reason}` : ""}
             <span className="sd-soft"> ({[x.set_by && t(`ditetapkan ${x.set_by}`, `set by ${x.set_by}`), x.set_at && longDate(x.set_at)].filter(Boolean).join(", ") || t("bawaan katalog", "catalogue default")})</span></li>
         ))}
       </ul>,
-    ] : [<p key="p">{t("Seluruh kategori sumber emisi dalam katalog KarbonLens berlaku untuk instalasi ini dan diperhitungkan.", "Every emission source category in the KarbonLens catalogue applies to this installation and has been calculated.")}</p>]),
+    ] : [<p key="p">{t("Seluruh kategori sumber emisi dalam katalog V-TEKI berlaku untuk instalasi ini dan diperhitungkan.", "Every emission source category in the V-TEKI catalogue applies to this installation and has been calculated.")}</p>]),
     defaults.length ? (
       <Fragment key="def">
         <p>{t("Untuk kategori berikut, data dokumen tidak tersedia sehingga perhitungan memakai nilai bawaan dari literatur:", "For the following categories no document data is available, so the calculation uses literature defaults:")}</p>
@@ -361,7 +396,7 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
     ) : <p key="def">{t("Tidak ada kategori yang memakai nilai bawaan literatur; seluruh angka aktivitas berasal dari dokumen perusahaan.", "No category uses a literature default; every activity figure comes from the company's documents.")}</p>,
   ]);
 
-  /* 6. metodologi */
+  /* 7. metodologi */
   section("method", t("Metodologi", "Methodology"), [
     <p key="1">{t(`Emisi setiap komponen dihitung dengan pola data aktivitas × faktor emisi × potensi pemanasan global (GWP). Nilai GWP yang dipakai adalah IPCC ${c.gwp_set} dengan CH₄ = ${gwp.ch4} dan N₂O = ${gwp.n2o}. Fraksi biogenik bahan bakar campuran (biosolar) dipisahkan dari fraksi fosil, dan CO₂ biogenik dilaporkan terpisah dari total.`,
       `Emissions for each component follow the pattern activity data × emission factor × global warming potential (GWP). The GWP values are IPCC ${c.gwp_set}, with CH₄ = ${gwp.ch4} and N₂O = ${gwp.n2o}. The biogenic fraction of blended fuel (biodiesel) is separated from the fossil fraction, and biogenic CO₂ is reported separately from the total.`)}</p>,
@@ -371,7 +406,7 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
       `Installation emissions are allocated to products by ${economic ? "economic value (selling price)" : "mass"}. Emission factors were frozen when calculation version ${c.version} ran on ${longDate(c.created_at)}, so later factor changes do not affect this statement.`)}</p>,
   ]);
 
-  /* 7. faktor emisi */
+  /* 8. faktor emisi */
   if (d.factors.length) {
     section("factors", t("Faktor emisi yang dipakai", "Emission factors used"), [
       <table key="tb" className="sd-table sd-compact">
@@ -388,11 +423,11 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
     ]);
   }
 
-  /* 8. pernyataan & pengesahan */
+  /* 9. pernyataan & pengesahan */
   section("sign", t("Pernyataan dan pengesahan", "Declaration and endorsement"), [
     <p key="p">{final
-      ? t(`Pernyataan ini diterbitkan secara elektronik oleh KarbonLens setelah periode pelaporan ${y} dikunci oleh admin peninjau pada ${longDate(d.period.locked_at)}. Sejak dikunci, data aktivitas, faktor emisi, dan hasil kalkulasi periode ini tidak dapat diubah. Koreksi hanya dapat dilakukan melalui revisi baru, yang akan menerbitkan pernyataan dengan nomor revisi berikutnya dan menandai pernyataan ini sebagai digantikan.`,
-        `This statement was issued electronically by KarbonLens after the reviewer locked the ${y} reporting period on ${longDate(d.period.locked_at)}. Once locked, the activity data, emission factors and calculation results for the period cannot be changed. Corrections can only be made through a new revision, which issues a statement with the next revision number and marks this one as superseded.`)
+      ? t(`Pernyataan ini diterbitkan secara elektronik oleh V-TEKI setelah periode pelaporan ${y} dikunci oleh admin peninjau pada ${longDate(d.period.locked_at)}. Sejak dikunci, data aktivitas, faktor emisi, dan hasil kalkulasi periode ini tidak dapat diubah. Koreksi hanya dapat dilakukan melalui revisi baru, yang akan menerbitkan pernyataan dengan nomor revisi berikutnya dan menandai pernyataan ini sebagai digantikan.`,
+        `This statement was issued electronically by V-TEKI after the reviewer locked the ${y} reporting period on ${longDate(d.period.locked_at)}. Once locked, the activity data, emission factors and calculation results for the period cannot be changed. Corrections can only be made through a new revision, which issues a statement with the next revision number and marks this one as superseded.`)
       : t("Pernyataan ini masih berupa draf karena periode pelaporan belum dikunci oleh admin peninjau. Angka di dalamnya masih dapat berubah dan dokumen ini belum dapat dipakai untuk pelaporan resmi.",
         "This statement is still a draft because the reviewer has not locked the reporting period. Its figures may still change and the document cannot yet be used for official reporting.")}</p>,
     <Fragment key="signs">
@@ -421,7 +456,7 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
     </Fragment>,
   ]);
 
-  /* 9. keaslian */
+  /* 10. keaslian */
   section("verify", t("Keaslian dokumen", "Document authenticity"), [
     final && d.code ? (
       <div key="v" className="sd-verify">
@@ -432,8 +467,8 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
           <div className="sd-url">{verifyUrl}</div>
         </div>
         <div>
-          <p>{t("Pihak mana pun dapat mencocokkan dokumen ini dengan data di KarbonLens dengan memasukkan kode verifikasi di alamat tersebut. Halaman cek menampilkan nama perusahaan, periode, revisi, total emisi, dan SEE per produk yang tercatat. Bila ada angka yang berbeda atau statusnya digantikan, dokumen ini tidak berlaku.",
-            "Anyone can match this document against KarbonLens records by entering the verification code at that address. The check page shows the company name, period, revision, total emissions and SEE per product on record. If any figure differs, or the status shows superseded, this document is not valid.")}</p>
+          <p>{t("Pihak mana pun dapat mencocokkan dokumen ini dengan data di V-TEKI dengan memasukkan kode verifikasi di alamat tersebut. Halaman cek menampilkan nama perusahaan, periode, revisi, total emisi, dan SEE per produk yang tercatat. Bila ada angka yang berbeda atau statusnya digantikan, dokumen ini tidak berlaku.",
+            "Anyone can match this document against V-TEKI records by entering the verification code at that address. The check page shows the company name, period, revision, total emissions and SEE per product on record. If any figure differs, or the status shows superseded, this document is not valid.")}</p>
           <span className="sd-k">{t("Sidik data (SHA-256)", "Data fingerprint (SHA-256)")}</span>
           <div className="sd-hash">{d.sha256}</div>
         </div>
@@ -445,8 +480,8 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
       </div>
     ),
     <p key="fine" className="sd-fine"><b>{t("Penafian. ", "Disclaimer. ")}</b>{t(
-      "Pernyataan ini merupakan hasil perhitungan berdasarkan dokumen operasional yang diajukan perusahaan dan ditinjau admin peninjau di KarbonLens. Pernyataan ini bukan laporan verifikasi oleh verifikator terakreditasi dan tidak menggantikan verifikasi pihak ketiga yang dipersyaratkan regulasi. Metodologi CBAM dipakai sebagai acuan perhitungan; cakupan produk dan kewajiban pelaporan mengikuti regulasi yang berlaku bagi penerima dokumen.",
-      "This statement presents calculation results based on operational documents submitted by the company and reviewed on KarbonLens. It is not a verification report by an accredited verifier and does not replace any third-party verification required by regulation. The CBAM methodology is used as the calculation reference; product scope and reporting obligations follow the regulations that apply to the recipient of this document.")}</p>,
+      "Pernyataan ini merupakan hasil perhitungan berdasarkan dokumen operasional yang diajukan perusahaan dan ditinjau admin peninjau di V-TEKI. Pernyataan ini bukan laporan verifikasi oleh verifikator terakreditasi dan tidak menggantikan verifikasi pihak ketiga yang dipersyaratkan regulasi. Metodologi CBAM dipakai sebagai acuan perhitungan; cakupan produk dan kewajiban pelaporan mengikuti regulasi yang berlaku bagi penerima dokumen.",
+      "This statement presents calculation results based on operational documents submitted by the company and reviewed on V-TEKI. It is not a verification report by an accredited verifier and does not replace any third-party verification required by regulation. The CBAM methodology is used as the calculation reference; product scope and reporting obligations follow the regulations that apply to the recipient of this document.")}</p>,
   ]);
   out[out.length - 1].keep = true; // penafian tidak sendirian di lembar terakhir
 

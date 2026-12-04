@@ -10,7 +10,8 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from ..models import Calculation, Company, Document, Product, ReportingPeriod
+from ..core.catalog import annex_i_sector
+from ..models import Calculation, Company, Document, Facility, Product, ReportingPeriod
 
 HEAD = Font(bold=True, color="FFFFFF", size=10)
 HEAD_FILL = PatternFill("solid", fgColor="13432C")
@@ -83,6 +84,12 @@ DOC_STATUS = {"uploaded": "Antre", "processing": "Sedang dibaca", "needs_review"
 GROUP = {"direct": "Langsung", "indirect": "Tidak langsung", "upstream": "Hulu"}
 
 
+def _basis(b: str | None) -> str:
+    if not b:
+        return ""
+    return f"Nilai bawaan negara {b.split(':')[1]}" if b.startswith("country:") else "Nilai bawaan sektor"
+
+
 def build_xlsx(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes:
     company = db.get(Company, period.company_id)
     products = {p.code: p for p in db.scalars(select(Product).where(Product.company_id == company.id))}
@@ -107,6 +114,11 @@ def build_xlsx(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes
         ["Kategori memakai nilai bawaan", ", ".join(res.get("defaults_used", {}).keys()) or "-"],
         ["Kategori dikecualikan (tidak berlaku)", ", ".join(x["name"] for x in excluded) or "-"],
         ["Faktor emisi draf", "Ya, ada faktor yang belum disetujui" if calc.has_draft_factors else "Tidak, semua disetujui"],
+        *([["Emisi tertanam batas CBAM (t CO2e)", float(res["cbam"].get("embedded_total_t", 0))],
+           ["Verifikasi data aktual (Pasal 8(1))", "Terverifikasi" if (res["cbam"].get("verification") or {}).get("verified")
+            else "Belum diverifikasi"],
+           ["Harga karbon dibayar (Pasal 9)", {"none": "Tidak ada (nol)", "paid": f"EUR {(res['cbam'].get('carbon_price') or {}).get('paid_eur_total', 0):,.2f}"}
+            .get((res["cbam"].get("carbon_price") or {}).get("status"), "Belum dinyatakan")]] if res.get("cbam") else []),
     ], first=True, caption=("Laporan emisi tertanam produk", sub), formats={2: T3}, widths={1: 38, 2: 54}, wrap={2})
     for row in ws.iter_rows(min_row=5, max_row=ws.max_row):
         row[0].font = LABEL
@@ -145,10 +157,53 @@ def build_xlsx(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes
         rows_cb += [[o["name"], "-", "-", "-", o["value_t"], f"Di luar batas: {o['reason']}"] for o in cb.get("outside", [])]
         rows_cb += [["Total emisi tertanam (batas CBAM)", "-", "SEE = (AttrEm + Σ M·SEE) / AL", "-", cb.get("embedded_total_t"), "Dibulatkan ke ton utuh"]]
         rows_cb += [[f"SEE {a['code']} (dir / indir / total)", "Alokasi massa", "-",
-                     f"{a['see_dir']:.5f} / {a['see_indir']:.5f}", a["see_total"], f"AL {a['tonnes']:.3f} t"] for a in cb.get("allocations", [])]
+                     f"{a['see_dir']:.5f} / {a['see_indir']:.5f}", a["see_total"],
+                     f"AL {a['tonnes']:.3f} t · harga karbon dibayar EUR {a.get('carbon_price_eur_per_t', 0):,.2f}/t produk"]
+                    for a in cb.get("allocations", [])]
         _sheet(wb, "Batas CBAM", ["Komponen", "Jenis", "Rumus", "Perhitungan", "t CO2e", "Keterangan"], rows_cb,
                caption=("Emisi tertanam menurut batas CBAM", cb.get("basis", "Regulasi (EU) 2023/956 Annex IV")),
                formats={5: T3}, widths={1: 40, 3: 46, 4: 40, 6: 60}, wrap={3, 4, 6})
+        status_lbl = {"counted": "Dihitung", "unclassified": "Dihitung (kode CN kosong)", "excluded": "Dikeluarkan"}
+        method_lbl = {"supplier": "SEE pemasok (dir/indir)", "supplier_total": "SEE pemasok total", "default": "Nilai bawaan + mark-up",
+                      "none": "-"}
+        if cb.get("precursors"):
+            _sheet(wb, "Prekursor CBAM", ["Material", "Kode CN", "Sektor Annex I", "Negara asal", "Massa (t)", "Status", "Metode",
+                                          "SEE langsung", "SEE tidak langsung", "Emisi langsung (t)", "Emisi tidak langsung (t)",
+                                          "Keterangan"],
+                   [[pr["name"], pr["cn_code"] or "-", pr.get("sector_name") or "-", pr["country"] or "-", pr["quantity_t"],
+                     status_lbl.get(pr["status"], pr["status"]), method_lbl.get(pr["method"], pr["method"]), pr["see_dir"],
+                     pr["see_indir"], pr["emb_dir_t"], pr["emb_indir_t"],
+                     "; ".join(x for x in [pr["reason"], _basis(pr.get("default_basis")), *pr["notes"]] if x)]
+                    for pr in cb["precursors"]],
+                   caption=("Prekursor (EE_InpMat) — hanya barang Annex I asal non-EU ETS",
+                            "Reg. (EU) 2025/2083 Annex IV titik 3 & 4.1 · recital 18"),
+                   formats={5: T3, 8: "0.00000", 9: "0.00000", 10: T3, 11: T3}, widths={1: 30, 12: 60}, wrap={12})
+        facs = db.scalars(select(Facility).where(Facility.company_id == company.id).order_by(Facility.id)).all()
+        ver, cp = cb.get("verification") or {}, cb.get("carbon_price") or {}
+        info_rows = [
+            ["Registrasi operator (Pasal 10(2))", "Nama", company.name],
+            ["", "Nomor registrasi (NIB/NPWP)", company.legal_id or "-"],
+            ["", "Alamat", ", ".join(x for x in [company.address, company.city, company.province] if x) or "-"],
+            ["", "Kegiatan ekonomi utama", company.main_activity or "-"],
+            ["", "Entitas pengendali / induk", f"{company.parent_company} ({company.parent_legal_id or '-'})" if company.parent_company else "-"],
+            *[["", f"Instalasi: {f.name}", f"{f.latitude:.6f}, {f.longitude:.6f}" if f.latitude is not None and f.longitude is not None
+               else "Koordinat belum diisi"] for f in facs if f.type == "pabrik"],
+            ["Metode (Pasal 7(2))", "Penentuan emisi", "Data aktual instalasi" if cb.get("determination") == "actual" else "Nilai bawaan"],
+            ["", "Catatan", cb.get("determination_note", "")],
+            ["Verifikasi (Pasal 8(1))", "Status", "Terverifikasi" if ver.get("verified") else "Belum diverifikasi"],
+            ["", "Verifikator", ver.get("verifier_name") or "-"], ["", "Nomor akreditasi", ver.get("accreditation_id") or "-"],
+            ["", "Tanggal laporan", ver.get("report_date") or "-"], ["", "Rujukan laporan", ver.get("report_ref") or "-"],
+            ["Harga karbon dibayar (Pasal 9)", "Status", {"none": "Tidak ada (dinyatakan nol)", "paid": "Dibayar"}.get(cp.get("status"), "Belum dinyatakan")],
+            ["", "Total dibayar (EUR)", cp.get("paid_eur_total", 0)], ["", "Emisi yang dikenai (t CO2e)", cp.get("covered_t", 0)],
+            ["", "Harga efektif rata-rata (EUR/t CO2e)", cp.get("effective_eur_per_t", 0)],
+            *[["", f"{e.get('instrument')} · {e.get('country')}",
+               f"({e.get('price_per_t')} − {e.get('rebate_per_t')}) {e.get('currency')}/t ÷ kurs {e.get('fx_per_eur') or 1} × "
+               f"{e.get('covered_t')} t = EUR {e.get('paid_eur', 0):,.2f} · bukti: {e.get('evidence') or '-'} · disertifikasi "
+               f"{e.get('certifier_name') or '-'} ({e.get('certifier_contact') or '-'})"] for e in cp.get("entries", [])],
+        ]
+        _sheet(wb, "Data CBAM", ["Kelompok", "Item", "Nilai"], info_rows,
+               caption=("Data operator, verifikasi, dan harga karbon", "Reg. (EU) 2023/956 diubah Reg. (EU) 2025/2083"),
+               formats={3: "#,##0.00"}, widths={1: 30, 2: 36, 3: 80}, wrap={3})
     _sheet(wb, "Faktor emisi", ["Kode", "Nilai", "Satuan", "Status", "Versi", "Sumber"], [
         [k, float(v["value"]), v["unit"], "Disetujui" if v["status"] == "approved" else "Draf", v["version"], v["source"]]
         for k, v in (calc.factors_snapshot or {}).items()
@@ -171,41 +226,127 @@ def build_xlsx(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes
     return buf.getvalue()
 
 
-def build_xml(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes:
-    """Struktur sederhana mengikuti isi template komunikasi emisi CBAM.
+def _txt(parent: ET.Element, tag: str, value, **attrs) -> ET.Element:
+    el = ET.SubElement(parent, tag, {k: str(v) for k, v in attrs.items()})
+    el.text = "" if value is None else str(value)
+    return el
 
-    Catatan: ini BUKAN skema XSD resmi registri CBAM; sesuaikan dengan
-    format yang diminta importir/registri sebelum dikirim.
+
+def build_xml(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes:
+    """Komunikasi emisi tertanam dari operator ke deklaran CBAM, memakai angka BATAS CBAM.
+
+    Mengikuti isi yang diminta Reg. (EU) 2023/956 sebagaimana diubah Reg. (EU) 2025/2083: identitas operator dan
+    instalasi (Pasal 10(2)), SEE langsung/tidak langsung per barang (Annex IV titik 3), prekursor yang dihitung dan
+    dikeluarkan beserta metodenya (Annex V titik 2(e), Annex VI titik 2(k)(iii)), status verifikasi (Pasal 8(1)), dan
+    harga karbon dibayar (Pasal 9, 10(5)(d)). Jejak karbon produk (kebun → pabrik) TIDAK ditulis di sini karena di luar
+    batas CBAM; angkanya ada di ekspor XLSX sebagai pembanding.
+
+    Catatan: ini BUKAN skema XSD resmi registri CBAM; sesuaikan dengan format yang diminta importir/registri.
     """
     company = db.get(Company, period.company_id)
     products = {p.code: p for p in db.scalars(select(Product).where(Product.company_id == company.id))}
-    root = ET.Element("EmissionsCommunication", {"version": "1.0", "status": period.status})
-    inst = ET.SubElement(root, "Installation")
-    for tag, val in [("OperatorName", company.name), ("Address", company.address or ""), ("City", company.city or ""),
-                     ("Region", company.province or ""), ("Country", "ID"), ("PostalCode", company.postal_code or "")]:
-        ET.SubElement(inst, tag).text = val
+    facilities = db.scalars(select(Facility).where(Facility.company_id == company.id).order_by(Facility.id)).all()
+    cb = (calc.result or {}).get("cbam") or {}
+    root = ET.Element("EmissionsCommunication", {
+        "version": "2.0", "status": "final" if period.status == "locked" else "draft",
+        "basis": "Regulation (EU) 2023/956 as amended by Regulation (EU) 2025/2083",
+    })
+
+    op = ET.SubElement(root, "Operator")
+    for tag, val in [("Name", company.name), ("RegistrationNumber", company.legal_id), ("Address", company.address),
+                     ("City", company.city), ("Region", company.province), ("Country", "ID"),
+                     ("PostalCode", company.postal_code), ("Phone", company.phone), ("MainActivity", company.main_activity)]:
+        _txt(op, tag, val or "")
+    if company.parent_company:
+        parent = ET.SubElement(op, "ControllingEntity")
+        _txt(parent, "Name", company.parent_company)
+        _txt(parent, "RegistrationNumber", company.parent_legal_id or "")
+    insts = ET.SubElement(root, "Installations")
+    for f in [x for x in facilities if x.type == "pabrik"] or facilities:
+        inst = ET.SubElement(insts, "Installation", type=f.type)
+        _txt(inst, "Name", f.name)
+        _txt(inst, "Address", f.address or company.address or "")
+        _txt(inst, "Latitude", f"{f.latitude:.6f}" if f.latitude is not None else "")
+        _txt(inst, "Longitude", f"{f.longitude:.6f}" if f.longitude is not None else "")
+        _txt(inst, "MainActivity", company.main_activity or "")
+
     rp = ET.SubElement(root, "ReportingPeriod")
-    ET.SubElement(rp, "Start").text = f"{period.year}-01-01"
-    ET.SubElement(rp, "End").text = f"{period.year}-12-31"
+    _txt(rp, "Start", f"{period.year}-01-01")
+    _txt(rp, "End", f"{period.year}-12-31")
+    _txt(rp, "Revision", period.version)
+
+    ver = cb.get("verification") or {}
     meth = ET.SubElement(root, "Methodology")
-    ET.SubElement(meth, "GWPSet").text = calc.gwp_set
-    ET.SubElement(meth, "AllocationMethod").text = calc.allocation_method
-    ET.SubElement(meth, "CalculationVersion").text = str(calc.version)
+    _txt(meth, "Basis", cb.get("basis", ""))
+    _txt(meth, "Determination", cb.get("determination", "actual"))
+    _txt(meth, "SystemBoundary", "Installation, aligned with EU ETS (Art. 7(7)(a)); mobile sources, plantation and "
+                                 "transport excluded")
+    _txt(meth, "GreenhouseGases", "CO2")
+    _txt(meth, "AllocationMethod", cb.get("allocation", "mass"))
+    _txt(meth, "CalculationVersion", calc.version)
+    v = ET.SubElement(meth, "Verification", status=ver.get("status", "unverified"))
+    for tag, key in [("VerifierName", "verifier_name"), ("AccreditationId", "accreditation_id"),
+                     ("ReportDate", "report_date"), ("ReportReference", "report_ref")]:
+        _txt(v, tag, ver.get(key, ""))
+
+    cp = cb.get("carbon_price") or {}
     goods = ET.SubElement(root, "Goods")
-    for a in calc.result.get("allocations", []):
-        g = ET.SubElement(goods, "Good")
+    for a in cb.get("allocations", []):
         p = products.get(a["code"])
-        ET.SubElement(g, "ProductCode").text = a["code"]
-        ET.SubElement(g, "Name").text = a["name"]
-        ET.SubElement(g, "CNCode").text = (p.cn_code if p else "") or ""
-        ET.SubElement(g, "ProductionTonnes").text = f"{a['tonnes']:.3f}"
-        ET.SubElement(g, "SpecificEmbeddedEmissionsDirect", unit="tCO2e/t").text = f"{a['see_direct']:.6f}"
-        ET.SubElement(g, "SpecificEmbeddedEmissionsIndirect", unit="tCO2e/t").text = f"{a['see_indirect']:.6f}"
-        ET.SubElement(g, "SpecificEmbeddedEmissionsTotal", unit="tCO2e/t").text = f"{a['see_total']:.6f}"
-    tot = ET.SubElement(root, "InstallationTotals", unit="tCO2e")
-    ET.SubElement(tot, "Direct").text = f"{float(calc.direct_t):.3f}"
-    ET.SubElement(tot, "Indirect").text = f"{float(calc.indirect_t):.3f}"
-    ET.SubElement(tot, "Upstream").text = f"{float(calc.upstream_t):.3f}"
+        cn = (p.cn_code if p else "") or ""
+        sector, _ = annex_i_sector(cn) if cn else (None, "")
+        g = ET.SubElement(goods, "Good", annexI=str(bool(sector)).lower())
+        _txt(g, "ProductCode", a["code"])
+        _txt(g, "Name", a["name"])
+        _txt(g, "CNCode", cn)
+        _txt(g, "ActivityLevelTonnes", f"{a['tonnes']:.3f}")
+        _txt(g, "AllocationShare", f"{a['share']:.5f}")
+        _txt(g, "SpecificEmbeddedEmissionsDirect", f"{a['see_dir']:.5f}", unit="tCO2e/t")
+        _txt(g, "SpecificEmbeddedEmissionsIndirect", f"{a['see_indir']:.5f}", unit="tCO2e/t")
+        _txt(g, "SpecificEmbeddedEmissionsTotal", f"{a['see_total']:.5f}", unit="tCO2e/t")
+        _txt(g, "CarbonPricePaidPerTonneGood", f"{a.get('carbon_price_eur_per_t', 0):.2f}", unit="EUR/t")
+
+    tot = ET.SubElement(root, "InstallationTotals", unit="tCO2e", rounding="whole tonnes")
+    for tag, key in [("AttributedDirect", "attr_dir_t"), ("AttributedIndirect", "attr_indir_t"),
+                     ("PrecursorsDirect", "precursor_dir_t"), ("PrecursorsIndirect", "precursor_indir_t"),
+                     ("EmbeddedDirect", "embedded_dir_t"), ("EmbeddedIndirect", "embedded_indir_t"),
+                     ("EmbeddedTotal", "embedded_total_t")]:
+        _txt(tot, tag, cb.get(key, 0))
+
+    precs = ET.SubElement(root, "Precursors")
+    for pr in cb.get("precursors", []):
+        el = ET.SubElement(precs, "Precursor", counted=str(pr["status"] != "excluded").lower(), method=pr["method"])
+        _txt(el, "Name", pr["name"])
+        _txt(el, "CNCode", pr["cn_code"])
+        _txt(el, "Sector", pr.get("sector") or "")
+        _txt(el, "CountryOfOrigin", pr["country"])
+        _txt(el, "MassTonnes", f"{pr['quantity_t']:.3f}")
+        _txt(el, "SEEDirect", f"{pr['see_dir']:.5f}", unit="tCO2e/t")
+        _txt(el, "SEEIndirect", f"{pr['see_indir']:.5f}", unit="tCO2e/t")
+        if pr.get("markup") is not None:
+            _txt(el, "DefaultValueMarkUp", f"{pr['markup']:.4f}")
+        if pr.get("default_basis"):
+            # country:XX = nilai bawaan negara asal; sector = nilai bawaan sektor (Annex IV titik 4.1)
+            _txt(el, "DefaultValueBasis", pr["default_basis"])
+        if pr.get("reason"):
+            _txt(el, "Note", pr["reason"])
+
+    cpe = ET.SubElement(root, "CarbonPricePaid", status=cp.get("status", "unset"))
+    _txt(cpe, "TotalPaidEUR", f"{cp.get('paid_eur_total', 0):.2f}")
+    _txt(cpe, "CoveredEmissions", f"{cp.get('covered_t', 0):.3f}", unit="tCO2e")
+    _txt(cpe, "EffectivePriceEURPerTonne", f"{cp.get('effective_eur_per_t', 0):.2f}")
+    for e in cp.get("entries", []):
+        it = ET.SubElement(cpe, "Instrument")
+        for tag, key in [("Country", "country"), ("Name", "instrument"), ("Currency", "currency"),
+                         ("PricePerTonne", "price_per_t"), ("RebatePerTonne", "rebate_per_t"),
+                         ("ExchangeRatePerEUR", "fx_per_eur"), ("CoveredEmissions", "covered_t"),
+                         ("EffectivePriceEURPerTonne", "effective_eur_per_t"), ("PaidEUR", "paid_eur"),
+                         ("Evidence", "evidence"), ("CertifiedBy", "certifier_name"), ("CertifierContact", "certifier_contact")]:
+            _txt(it, tag, e.get(key) if e.get(key) is not None else "")
+
+    outside = ET.SubElement(root, "OutsideBoundary", note="Informational only; not part of embedded emissions")
+    for o in cb.get("outside", []):
+        _txt(outside, "Item", f"{o['value_t']:.3f}", name=o["name"], reason=o["reason"], unit="tCO2e")
     excluded = calc.result.get("excluded", [])
     if excluded:
         ex = ET.SubElement(root, "ExcludedCategories")
@@ -216,10 +357,5 @@ def build_xml(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes:
             if x.get("set_at"):
                 attrs["setAt"] = x["set_at"]
             ET.SubElement(ex, "Category", attrs).text = x.get("reason") or ""
-    defaults = calc.result.get("defaults_used", {})
-    if defaults:
-        dv = ET.SubElement(root, "DefaultValuesUsed")
-        for k, why in defaults.items():
-            ET.SubElement(dv, "Category", code=k).text = why
     ET.indent(root)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)

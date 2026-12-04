@@ -13,10 +13,7 @@ import { useSession } from "@/lib/session";
 type Fac = { name: string; type: "kebun" | "pabrik" | "gudang"; size: string; soil_type: "" | "mineral" | "gambut" | "campuran" };
 type Prod = { code: string; name: string; cn_code: string; price_per_kg: string };
 
-const SECTORS: [string, string][] = [
-  ["Kelapa sawit (CPO/PKO)", "Palm oil (CPO/PKO)"], ["Pupuk", "Fertiliser"], ["Semen", "Cement"], ["Besi & baja", "Iron & steel"],
-  ["Aluminium", "Aluminium"], ["Hidrogen", "Hydrogen"], ["Lainnya", "Other"],
-];
+import { COMPANY_SECTORS } from "@/lib/sectors";
 
 export default function RegisterPage() {
   const t = useT();
@@ -26,7 +23,7 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const [company, setCompany] = useState({ name: "", legal_id: "", sector: SECTORS[0][0], address: "", province: "", city: "", postal_code: "", phone: "" });
+  const [company, setCompany] = useState({ name: "", legal_id: "", sector: COMPANY_SECTORS[0][0], address: "", province: "", city: "", postal_code: "", phone: "" });
   const [facs, setFacs] = useState<Fac[]>([
     { name: "", type: "kebun", size: "", soil_type: "mineral" },
     { name: "", type: "pabrik", size: "", soil_type: "" },
@@ -156,7 +153,7 @@ export default function RegisterPage() {
             <div className="field">
               <label htmlFor="sec">{t("Sektor", "Sector")}</label>
               <select id="sec" className="select" value={company.sector} onChange={(e) => setC("sector", e.target.value)}>
-                {SECTORS.map(([id, en]) => <option key={id} value={id}>{t(id, en)}</option>)}
+                {COMPANY_SECTORS.map(([id, en]) => <option key={id} value={id}>{t(id, en)}</option>)}
               </select>
             </div>
             <div className="field full">

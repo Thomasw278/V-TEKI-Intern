@@ -61,6 +61,10 @@ export interface Company {
   city: string | null;
   postal_code: string | null;
   phone: string | null;
+  /** Registrasi operator CBAM (Reg. 2025/2083 Pasal 3(31), 10(2)(a),(c)). */
+  main_activity: string | null;
+  parent_company: string | null;
+  parent_legal_id: string | null;
   gwp_set: "AR5" | "AR6";
   allocation_method: "economic" | "mass";
   grid_system: "jamali" | "sumatera" | "kalimantan" | "sulawesi" | "lainnya";
@@ -92,6 +96,9 @@ export interface Facility {
   capacity_tph: string | null;
   soil_type: "mineral" | "gambut" | "campuran" | null;
   address: string | null;
+  /** Koordinat instalasi, 6 desimal (Reg. 2025/2083 Pasal 10(2)(b)). */
+  latitude: string | null;
+  longitude: string | null;
 }
 
 export interface Product {
@@ -352,6 +359,7 @@ export interface Dashboard {
     cbam?: CbamResult | null;
   };
   activity: { user: string; summary: string; at: string | null }[];
+  insights?: Insights;
   /** Langkah awal perusahaan baru. */
   setup?: { profile: boolean; documents: boolean; submitted: boolean; calculated: boolean };
 }
@@ -559,8 +567,8 @@ export interface StatementData {
   sha256: string | null;
   issued_at: string | null;
   generated_at: string;
-  company: { name: string; legal_id: string | null; sector: string; address: string | null; city: string | null; province: string | null; postal_code: string | null };
-  facilities: { name: string; type: string; capacity_tph: number | null; area_ha: number | null }[];
+  company: { name: string; legal_id: string | null; sector: string; address: string | null; city: string | null; province: string | null; postal_code: string | null; main_activity?: string | null; parent_company?: string | null };
+  facilities: { name: string; type: string; capacity_tph: number | null; area_ha: number | null; latitude?: number | null; longitude?: number | null }[];
   period: { id: number; year: number; revision: number; status: string; locked_at: string | null; locked_by: string | null };
   calculation: {
     id: number; version: number; created_at: string | null; created_by: string | null;
@@ -573,6 +581,13 @@ export interface StatementData {
   };
   factors: { code: string; name: string; value: string; unit: string; status: string; source: string }[];
   verify_path: string | null;
+  /** Ringkasan batas CBAM; null pada kalkulasi lama. */
+  cbam?: null | {
+    basis: string; determination: "actual" | "default";
+    embedded_dir_t: number; embedded_indir_t: number; embedded_total_t: number; precursor_t: number;
+    verification: CbamVerification; carbon_price: CbamCarbonPriceResult;
+    allocations: (CbamResult["allocations"][number] & { cn_code: string | null })[];
+  };
 }
 
 /** Hasil cek keaslian publik (GET /api/public/statements/{kode}). */
@@ -590,13 +605,18 @@ export interface StatementCheck {
   issued_at: string | null;
   total_t: number;
   products: { code: string; name: string; see_total: number }[];
+  /** Angka batas CBAM untuk dicocokkan dengan berkas komunikasi emisi (XML). */
+  cbam?: { embedded_total_t: number; verified: boolean; products: { code: string; see_total: number }[] } | null;
 }
 
-/** Emisi tertanam menurut batas CBAM (Annex IV Reg. 2023/956), dihitung berdampingan dengan jejak karbon produk. */
+/** Emisi tertanam menurut batas CBAM (Reg. 2023/956 diubah Reg. 2025/2083), dihitung berdampingan dengan jejak karbon produk. */
 export interface CbamResult {
   basis: string;
   attr_dir_t: number;
+  attr_indir_t?: number;
   precursor_t: number;
+  precursor_dir_t?: number;
+  precursor_indir_t?: number;
   embedded_dir_t: number;
   embedded_indir_t: number;
   embedded_total_t: number;
@@ -607,5 +627,128 @@ export interface CbamResult {
   outside: { key: string; name: string; value_t: number; reason: string }[];
   /** peringatan kepatuhan CBAM (mis. prekursor tanpa SEE pemasok); kosong/absen pada hasil lama */
   warnings?: string[];
-  allocations: { code: string; name: string; tonnes: number; share: number; see_dir: number; see_indir: number; see_total: number }[];
+  allocations: { code: string; name: string; tonnes: number; share: number; see_dir: number; see_indir: number; see_total: number; carbon_price_eur_per_t?: number }[];
+  /** Absen pada hasil sebelum Reg. 2025/2083 diterapkan. */
+  precursors?: CbamPrecursor[];
+  determination?: "actual" | "default";
+  determination_note?: string;
+  precursor_methods?: Record<"supplier" | "supplier_total" | "default", number>;
+  verification?: CbamVerification;
+  carbon_price?: CbamCarbonPriceResult;
+}
+
+/** Status satu material terhadap EE_InpMat (Annex IV titik 3 & 4.1). */
+export interface CbamPrecursor {
+  name: string;
+  cn_code: string;
+  sector: string | null;
+  sector_name: string;
+  country: string;
+  quantity_t: number;
+  status: "counted" | "unclassified" | "excluded";
+  method: "supplier" | "supplier_total" | "default" | "none";
+  see_dir: number;
+  see_indir: number;
+  emb_dir_t: number;
+  emb_indir_t: number;
+  markup?: number;
+  /** "country:CN" = nilai bawaan negara asal; "sector" = nilai bawaan sektor (Annex IV titik 4.1). */
+  default_basis?: string;
+  reason: string;
+  notes: string[];
+}
+
+export interface CbamVerification {
+  status: "unverified" | "verified";
+  verifier_name?: string | null;
+  accreditation_id?: string | null;
+  report_date?: string | null;
+  report_ref?: string | null;
+  verified?: boolean;
+}
+
+export interface CarbonPriceEntry {
+  country: string;
+  instrument: string;
+  currency: string;
+  price_per_t: string;
+  rebate_per_t: string;
+  fx_per_eur: string | null;
+  covered_t: string;
+  evidence: string | null;
+  certifier_name: string | null;
+  certifier_contact: string | null;
+  /** dihitung backend */
+  effective_eur_per_t?: number;
+  paid_eur?: number;
+}
+
+export interface CbamCarbonPriceResult {
+  status: "unset" | "none" | "paid";
+  entries: CarbonPriceEntry[];
+  paid_eur_total: number;
+  covered_t: number;
+  effective_eur_per_t: number;
+  note?: string;
+}
+
+/** GET/PUT /api/periods/{id}/cbam — data CBAM periode + daftar kesiapan ekspor. */
+export interface CbamInfo {
+  verification: CbamVerification;
+  carbon_price: { status: "unset" | "none" | "paid"; entries: CarbonPriceEntry[] };
+  readiness: { key: string; name: string; ok: boolean; ref: string; note: string }[];
+  locked: boolean;
+}
+
+/** Pesan: review = perusahaan ↔ admin peninjau; support = perusahaan ↔ superadmin. */
+export type MessageChannel = "review" | "support";
+
+export interface MessageThread {
+  company_id: number;
+  company_name: string;
+  channel: MessageChannel;
+  can_write: boolean;
+  unread: number;
+  last: { body: string; at: string | null; sender_role: string } | null;
+}
+
+export interface ChatMessage {
+  id: number;
+  body: string;
+  sender_id: number | null;
+  sender_name: string;
+  sender_role: "company" | "admin" | "superadmin";
+  created_at: string | null;
+  document: { id: number; name: string } | null;
+  period: { id: number; year: number } | null;
+  attachments: MessageAttachment[];
+}
+
+/** Lampiran pesan: gambar/PDF, tidak ikut perhitungan sampai dijadikan dokumen periode. */
+export interface MessageAttachment {
+  id: number;
+  name: string;
+  mime: string;
+  size: number;
+  is_image: boolean;
+  promoted_document_id: number | null;
+}
+
+export interface ThreadDetail {
+  company_id: number;
+  company_name: string;
+  channel: MessageChannel;
+  can_write: boolean;
+  messages: ChatMessage[];
+}
+
+export interface CalcPoint {
+  version: number; created_at: string | null; total_t: number; direct_t: number; indirect_t: number; upstream_t: number;
+  cbam_t: number | null; see: Record<string, number>;
+}
+export interface Insights {
+  years: (CalcPoint & { year: number; period_id: number; status: string })[];
+  versions: CalcPoint[];
+  ffb_processed_t: number;
+  electricity_mwh: number;
 }

@@ -6,12 +6,13 @@ from ..core.engine import CalculationError
 from ..database import get_db
 from ..deps import Ctx, company_ctx, ctx_roles, get_period
 from ..models import AuditLog, ReportingPeriod, User, utcnow
-from ..schemas import CalculateIn, PeriodCreate, PeriodOut
+from ..schemas import CalculateIn, CbamInfoIn, PeriodCreate, PeriodOut
 from ..services import audit
 from ..services import requirements as req
 from ..services import statement as stmt
 from ..services.period import (
-    activity_table, analyse, calc_freshness, dashboard, gates, latest_calculation, mark_changed, run_calculation,
+    activity_table, analyse, calc_freshness, cbam_info, cbam_readiness, dashboard, gates, latest_calculation, mark_changed,
+    run_calculation, update_cbam_info,
 )
 from ..services.reports import build_xlsx, build_xml
 
@@ -86,6 +87,24 @@ def get_calculation(period_id: int, ctx: Ctx = Depends(company_ctx), db: Session
     if not calc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Belum ada kalkulasi untuk periode ini")
     return _calc_out(calc, period)
+
+
+@router.get("/{period_id}/cbam")
+def get_cbam_info(period_id: int, ctx: Ctx = Depends(company_ctx), db: Session = Depends(get_db)):
+    """Data CBAM periode (verifikasi & harga karbon dibayar) beserta daftar kesiapan ekspor ke deklaran."""
+    period = get_period(period_id, ctx, db)
+    return {**cbam_info(period), "readiness": cbam_readiness(db, period), "locked": period.status == "locked"}
+
+
+@router.put("/{period_id}/cbam")
+def put_cbam_info(period_id: int, data: CbamInfoIn, ctx: Ctx = Depends(company_ctx), db: Session = Depends(get_db)):
+    """Perusahaan atau admin peninjau mencatat hasil verifikasi (Pasal 8) dan harga karbon dibayar (Pasal 9)."""
+    period = get_period(period_id, ctx, db, for_write=True)
+    body = data.model_dump(mode="json")
+    if body["carbon_price"]["status"] == "paid" and not body["carbon_price"]["entries"]:
+        raise HTTPException(422, "Tambahkan minimal satu baris harga karbon, atau pilih status lain")
+    info = update_cbam_info(db, period, ctx.user, body["verification"], body["carbon_price"])
+    return {**info, "readiness": cbam_readiness(db, period), "locked": False}
 
 
 @router.get("/{period_id}/gates")
@@ -167,6 +186,9 @@ def export_xml(period_id: int, ctx: Ctx = Depends(company_ctx), db: Session = De
     calc = latest_calculation(db, period)
     if not calc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Jalankan kalkulasi terlebih dulu")
+    if not (calc.result or {}).get("cbam"):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Kalkulasi ini dibuat sebelum batas CBAM tersedia. Jalankan kalkulasi ulang lalu ekspor lagi.")
     name = f"cbam_communication_{period.year}_v{calc.version}.xml"
     return Response(build_xml(db, period, calc), media_type="application/xml",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})

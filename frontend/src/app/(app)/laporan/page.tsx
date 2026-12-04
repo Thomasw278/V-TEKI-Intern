@@ -144,7 +144,7 @@ export default function LaporanPage() {
               <p className="tiny muted">{t("SEE dalam t CO₂e per ton produk. Setiap angka tertaut ke dokumen sumber di ekspor XLSX.", "SEE in t CO₂e per tonne of product. Every figure links to its source document in the XLSX export.")}</p>
               <div className="grid-2" style={{ gap: 12 }}>
                 {([["xlsx", t("Laporan & data aktivitas", "Report & activity data"), t("Ringkasan, SEE, rumus, faktor, jejak data", "Summary, SEE, formulas, factors, data trail")],
-                  ["xml", t("Komunikasi emisi CBAM", "CBAM emissions communication"), t("Struktur XML untuk importir di UE", "XML structure for EU importers")]] as const).map(([k, title, sub]) => (
+                  ["xml", t("Komunikasi emisi CBAM", "CBAM emissions communication"), t("Angka batas CBAM, prekursor, verifikasi & harga karbon untuk importir di UE", "CBAM-boundary figures, precursors, verification & carbon price for EU importers")]] as const).map(([k, title, sub]) => (
                   <button key={k} type="button" className="btn secondary" style={{ height: "auto", padding: 14, justifyContent: "flex-start", textAlign: "left", whiteSpace: "normal" }}
                     disabled={busy === k} onClick={() => dl(k)}>
                     {busy === k ? <span className="spinner" /> : <IconDownload size={18} />}

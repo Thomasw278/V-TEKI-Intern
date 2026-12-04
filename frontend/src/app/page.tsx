@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ContributionBars, EmissionFlow, GroupLegend } from "@/components/charts";
-import { IconArrow, IconCheck, IconMenu, IconX, LogoMark } from "@/components/Icons";
+import { IconArrow, IconCheck, IconMenu, IconX, BrandLogo, BrandWordmark } from "@/components/Icons";
 import { Intro, replayIntro } from "@/components/Intro";
 import { AuditPanels, DotField, Pipeline, ProductWindow, SecHead, Ticker } from "@/components/LandingParts";
 import { Toggles } from "@/components/ui";
@@ -124,10 +124,7 @@ export default function Landing() {
       <header className={`lp-header ${solid || menu ? "solid" : ""}`}>
         <div className="lp-wrap bar">
           <Link href="/" className="brand">
-            <LogoMark size={28} />
-            <span className="brand-text">
-              <span className="brand-wordmark">KarbonLens</span>
-            </span>
+            <BrandWordmark height={22} />
           </Link>
           <LandingNav items={NAV} ariaLabel={t("Navigasi halaman", "Page navigation")} />
           <div className="right">
@@ -175,8 +172,8 @@ export default function Landing() {
               <span className="dim">{t("dihitung dari dokumen Anda.", "calculated from your documents.")}</span>
             </h1>
             <p className="lead hero-text">{t(
-              "Unggah tagihan PLN, faktur solar, rekap pupuk, dan manifest limbah. KarbonLens membaca angkanya, admin peninjau menyetujuinya, lalu emisi per ton CPO dan PKO dihitung dengan metodologi CBAM.",
-              "Upload PLN bills, diesel invoices, fertiliser summaries and waste manifests. KarbonLens reads the figures, a reviewer approves them, and emissions per tonne of CPO and PKO are calculated with the CBAM methodology.",
+              "Unggah tagihan PLN, faktur solar, rekap pupuk, dan manifest limbah. V-TEKI membaca angkanya, admin peninjau menyetujuinya, lalu emisi per ton CPO dan PKO dihitung dengan metodologi CBAM.",
+              "Upload PLN bills, diesel invoices, fertiliser summaries and waste manifests. V-TEKI reads the figures, a reviewer approves them, and emissions per tonne of CPO and PKO are calculated with the CBAM methodology.",
             )}</p>
             <div className="w3-cta hero-ui">
               <Link href={home ?? "/register"} className="w3-btn primary">{home ? t("Buka aplikasi", "Open app") : t("Daftarkan perusahaan", "Register your company")}<IconArrow size={16} /></Link>
@@ -319,10 +316,7 @@ export default function Landing() {
           <div className="cols">
             <div className="about">
               <Link href="/" className="brand">
-                <LogoMark size={28} />
-                <span className="brand-text">
-                  <span className="brand-wordmark">KarbonLens</span>
-                </span>
+                <BrandLogo height={96} />
               </Link>
               <p>{t("Perhitungan emisi tertanam produk (CBAM) dari dokumen operasional perusahaan.", "Embedded product emissions (CBAM) calculated from operational company documents.")}</p>
             </div>
@@ -351,7 +345,7 @@ export default function Landing() {
             </div>
           </div>
           <div className="bottom">
-            <span>© {new Date().getFullYear()} KarbonLens</span>
+            <span>© {new Date().getFullYear()} V-TEKI</span>
             <Toggles />
           </div>
         </div>

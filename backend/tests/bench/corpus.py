@@ -413,6 +413,50 @@ def material_cert(rng):
     return DocSpec("material", "material_cert", blocks, [{"quantity_t": t, "see_supplier": see}])
 
 
+# Prekursor CBAM (Reg. 2025/2083): kode CN/HS, negara asal, SEE langsung & tidak langsung
+STEEL = [("Slab baja karbon", "7207 12 10"), ("Billet baja", "7207 11 14"), ("Kawat baja", "7217 10 10"),
+         ("Pipa baja las", "7306 30 77"), ("Plat aluminium", "7606 12 92"), ("Baut baja", "7318 15 90")]
+ORIGINS = ["Tiongkok", "India", "Vietnam", "Korea Selatan", "Turki", "Malaysia"]
+
+
+def material_cbam_cert(rng):
+    name, cn = rng.choice(STEEL)
+    t = round(rng.uniform(5, 250), 2)
+    sd, si = round(rng.uniform(0.8, 2.6), 3), round(rng.uniform(0.05, 0.6), 3)
+    country = rng.choice(ORIGINS)
+    blocks = [
+        ("title", company(rng)),
+        ("title", "SERTIFIKAT EMISI TERTANAM PREKURSOR (CBAM)"),
+        ("kv", [("Nama material", name), ("Kode CN", cn)]),
+        ("kv", [("Negara asal", country), ("Kuantitas dikirim", f"{num(t, 2)} t")]),
+        ("kv", [("SEE langsung", f"{num(sd, 3)} t CO2e/t")]),
+        ("kv", [("SEE tidak langsung", f"{num(si, 3)} t CO2e/t")]),
+        ("para", "Emisi tertanam dihitung dengan data aktual instalasi dan telah diverifikasi verifikator terakreditasi."),
+    ]
+    return DocSpec("material", "material_cbam_cert", blocks, [{"material_name": name, "cn_code": cn, "country": country,
+                                                                "quantity_t": t, "see_supplier_dir": sd,
+                                                                "see_supplier_indir": si}])
+
+
+def material_hs_invoice(rng):
+    goods = rng.sample([*STEEL, ("Kaustik soda", "2815 12 00"), ("Kapur tohor", "2522 10 00")], 3)
+    rows, truth = [], []
+    for name, cn in goods:
+        t = round(rng.uniform(2, 80), 2)
+        hs = cn.replace(" ", "")[:6]
+        hs = f"{hs[:4]}.{hs[4:]}"
+        country = rng.choice(ORIGINS)
+        rows.append([name, hs, country, num(t, 2), num(t * 9_000_000)])
+        truth.append({"material_name": name, "cn_code": hs, "country": country, "quantity_t": t})
+    blocks = [
+        ("title", company(rng)),
+        ("title", "FAKTUR PEMBELIAN MATERIAL IMPOR"),
+        ("kv", [("No. Invoice", f"INV-{rng.randint(10000, 99999)}"), ("Pemasok", company(rng))]),
+        ("table", ["Nama Barang", "Kode HS", "Negara Asal", "Kuantitas (ton)", "Jumlah (Rp)"], rows),
+    ]
+    return DocSpec("material", "material_hs_invoice", blocks, truth)
+
+
 # ====================================================================== bukan kategori
 def undangan(rng):
     blocks = [
@@ -426,7 +470,8 @@ def undangan(rng):
 
 TEMPLATES = [bbm_invoice, bbm_log, bbm_nota, pln_bill, listrik_rekap, listrik_en, pupuk_invoice, pupuk_aplikasi, pupuk_sak,
              lahan_master, lahan_kv, produksi_bulanan, produksi_tabel, pome_lab, pome_log, transport_sj, transport_ritase,
-             transport_bbm, b3_manifest, b3_neraca, air_pdam, air_sumur, material_invoice, material_cert, undangan]
+             transport_bbm, b3_manifest, b3_neraca, air_pdam, air_sumur, material_invoice, material_cert, undangan,
+             material_cbam_cert, material_hs_invoice]  # template baru di akhir supaya seed template lama tidak bergeser
 
 # Nama berkas: netral, atau sengaja menyesatkan (menyebut kategori lain).
 NEUTRAL_NAMES = ["scan_0012", "IMG_20260114_093011", "dokumen", "lampiran_3", "WhatsApp Image 2026-01-12 at 10.22.31",

@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useT } from "@/lib/i18n";
 import { Contours } from "./Contours";
-import { LogoMark } from "./Icons";
+import { BrandLogo, BrandWordmark } from "./Icons";
 
 // diingat lintas kunjungan; tombol "Putar ulang intro" di kaki halaman menghapusnya.
 // Diberi versi: setiap kali isi video berubah, naikkan versinya agar semua pengunjung melihat yang baru sekali lagi.
@@ -15,7 +15,7 @@ type T = (id: string, en: string) => string;
 type Scene = { key: string; dur: number; kicker: string; title: ReactNode; body: string; visual: ReactNode };
 
 /**
- * Video perkenalan (animasi, ±28 detik, 7 adegan): mengapa KarbonLens dibutuhkan dan bagaimana cara kerjanya.
+ * Video perkenalan (animasi, ±28 detik, 7 adegan): mengapa V-TEKI dibutuhkan dan bagaimana cara kerjanya.
  * Diputar sekali pada kunjungan pertama. Kontrol: klik / → / Enter = adegan berikutnya, ← = sebelumnya,
  * Esc = lewati; segmen progres bisa diklik. Tidak diputar bila pengguna memilih gerak minim.
  */
@@ -99,12 +99,12 @@ export function Intro({ force = false, onDone }: { force?: boolean; onDone?: () 
   if (!show) return null;
   const s = scenes[i];
   return (
-    <div className={`intro pv ${leaving ? "leaving" : ""}`} role="dialog" aria-modal="true" aria-label={t("Perkenalan KarbonLens", "KarbonLens introduction")}>
+    <div className={`intro pv ${leaving ? "leaving" : ""}`} role="dialog" aria-modal="true" aria-label={t("Perkenalan V-TEKI", "V-TEKI introduction")}>
       <Contours className="intro-contours" animate />
       <div className="pv-glow" aria-hidden="true" />
 
       <div className="pv-top">
-        <span className="pv-brand"><LogoMark size={22} />KarbonLens</span>
+        <span className="pv-brand"><BrandWordmark height={18} /></span>
         <button type="button" className="pv-skip" onClick={skip}>{t("Lewati intro", "Skip intro")}<kbd>Esc</kbd></button>
       </div>
 
@@ -184,7 +184,7 @@ function buildScenes(t: T): Scene[] {
       visual: <ReportVisual t={t} />,
     },
     {
-      key: "brand", dur: 3600, kicker: "KarbonLens",
+      key: "brand", dur: 3600, kicker: "V-TEKI",
       title: <>{t("Emisi tertanam produk,", "Embedded product emissions,")} <em>{t("dihitung dari dokumen Anda.", "calculated from your documents.")}</em></>,
       body: t("Mulai dari dokumen periode lalu. Hasil pertama biasanya terlihat di hari yang sama.",
         "Start with last period's documents. The first result usually shows up the same day."),
@@ -200,7 +200,7 @@ function RouteVisual({ t }: { t: T }) {
     <div className="pv-route">
       <svg viewBox="0 0 520 300">
         <defs>
-          <pattern id="pv-dots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.2" fill="rgba(200,240,90,.22)" /></pattern>
+          <pattern id="pv-dots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.2" fill="rgba(108, 164, 212,.22)" /></pattern>
         </defs>
         <rect width="520" height="300" fill="url(#pv-dots)" rx="18" />
         <path id="pv-path" className="pv-arc" d="M90 230 C 170 60, 340 40, 430 92" />
@@ -321,7 +321,7 @@ function ReportVisual({ t }: { t: T }) {
   return (
     <div className="pv-report">
       <div className="pv-sheet">
-        <span className="hd"><LogoMark size={16} />KarbonLens</span>
+        <span className="hd"><BrandWordmark height={11} /></span>
         <b>{t("Pernyataan Hasil Perhitungan Emisi Tertanam", "Embedded Emissions Calculation Statement")}</b>
         <span className="ln" style={{ width: "86%" }} /><span className="ln" style={{ width: "70%" }} />
         <div className="big">28.913 <small>t CO₂e</small></div>
@@ -337,8 +337,7 @@ function ReportVisual({ t }: { t: T }) {
 function BrandVisual({ t }: { t: T }) {
   return (
     <div className="pv-brandmark">
-      <span className="ring"><LogoMark size={92} /></span>
-      <b>KarbonLens</b>
+      <span className="ring"><BrandLogo height={84} /></span>
       <div className="facts">
         <span>{t("10 kategori dokumen", "10 document categories")}</span>
         <span>{t("2 peran terpisah", "2 separate roles")}</span>

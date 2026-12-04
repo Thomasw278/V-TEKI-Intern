@@ -3,10 +3,15 @@
 Hanya perusahaan yang bisa mendaftar sendiri. Akun admin (peninjau) dibuat oleh superadmin, dan akun
 superadmin hanya lewat `python -m app.cli create-superadmin`; keduanya tidak bisa didaftarkan dari sini.
 """
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+import threading
+import time
+from collections import defaultdict, deque
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..database import get_db
 from ..deps import admin_company_ids, current_user
 from ..models import Company, ReportingPeriod, User, utcnow
@@ -45,11 +50,50 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     return _token_payload(db, user)
 
 
+# Login gagal per kunci (email / IP) → stempel waktu. Di memori: cukup untuk satu proses backend;
+# untuk beberapa proses/server pakai penyimpanan bersama (Redis) atau batas di reverse proxy.
+_FAILS: dict[str, deque] = defaultdict(deque)
+_FAILS_LOCK = threading.Lock()
+
+
+def _blocked_for(keys: list[str]) -> int:
+    """Sisa detik blokir bila salah satu kunci melewati batas gagal, selain itu 0."""
+    s = get_settings()
+    window, now = s.login_window_minutes * 60, time.monotonic()
+    with _FAILS_LOCK:
+        wait = 0
+        for k in keys:
+            q = _FAILS[k]
+            while q and now - q[0] > window:
+                q.popleft()
+            if len(q) >= s.login_max_failures:
+                wait = max(wait, int(window - (now - q[0])) + 1)
+        return wait
+
+
+def _record_failure(keys: list[str]) -> None:
+    with _FAILS_LOCK:
+        for k in keys:
+            _FAILS[k].append(time.monotonic())
+
+
+def _clear_failures(keys: list[str]) -> None:
+    with _FAILS_LOCK:
+        for k in keys:
+            _FAILS.pop(k, None)
+
+
 @router.post("/login", response_model=TokenOut)
-def login(data: LoginIn, db: Session = Depends(get_db)):
+def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
+    keys = [f"email:{data.email.lower()}", f"ip:{request.client.host if request.client else '-'}"]
+    if wait := _blocked_for(keys):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            f"Terlalu banyak percobaan login. Coba lagi dalam {max(1, wait // 60)} menit.")
     user = db.scalar(select(User).where(User.email == data.email.lower()))
     if not user or not verify_password(data.password, user.password_hash):
+        _record_failure(keys)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email atau kata sandi salah")
+    _clear_failures(keys)
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Akun dinonaktifkan. Hubungi pengelola sistem.")
     user.last_login_at = utcnow()

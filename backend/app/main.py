@@ -9,7 +9,7 @@ from . import models  # noqa: F401  (registrasi tabel)
 from .config import get_settings
 from .database import Base, SessionLocal, engine, ensure_columns, migrate_legacy
 from .i18n import LanguageMiddleware
-from .routers import admin, auth, company, documents, factors, periods, public, superadmin
+from .routers import admin, auth, company, documents, factors, messages, periods, public, superadmin
 from .services.requirements import migrate_requirements
 from .services.setup import ensure_all_company_factors, refresh_factor_sources, seed_document_types
 
@@ -21,6 +21,12 @@ if settings.tesseract_cmd:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if settings.weak_secret:
+        msg = ("JWT_SECRET masih bawaan atau kurang dari 32 karakter: token login bisa dipalsukan. "
+               "Isi JWT_SECRET di .env dengan string acak panjang (mis. python -c \"import secrets; print(secrets.token_urlsafe(48))\").")
+        if settings.app_env.lower() == "production":
+            raise RuntimeError(msg)
+        logging.getLogger(__name__).warning(msg)
     # Membuat tabel bila belum ada + mengisi katalog 10 jenis dokumen
     Base.metadata.create_all(bind=engine)
     added = ensure_columns()
@@ -59,7 +65,8 @@ app.add_middleware(
     expose_headers=["Content-Disposition"],
 )
 
-for r in (auth.router, company.router, periods.router, documents.router, factors.router, admin.router, superadmin.router, public.router):
+for r in (auth.router, company.router, periods.router, documents.router, factors.router, admin.router, superadmin.router, public.router,
+          messages.router):
     app.include_router(r)
 
 

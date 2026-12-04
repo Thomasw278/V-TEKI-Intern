@@ -40,7 +40,7 @@ export default function LoginPage() {
 
   return (
     <AuthLayout>
-      <h1>{t("Masuk ke KarbonLens", "Sign in to KarbonLens")}</h1>
+      <h1>{t("Masuk ke V-TEKI", "Sign in to V-TEKI")}</h1>
       <p className="lead">{t("Gunakan email perusahaan atau email admin peninjau Anda.", "Use your company email or your reviewer email.")}</p>
       <form onSubmit={submit} className="stack" style={{ marginTop: 28 }} noValidate>
         <div className="field">

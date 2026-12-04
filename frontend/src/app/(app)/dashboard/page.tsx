@@ -5,6 +5,7 @@ import { useState } from "react";
 import { IconArrow, IconCalc, IconCheck, IconChevronRight, IconInbox, IconRefresh, IconUpload, IconWarn } from "@/components/Icons";
 import { Button, CountUp, Empty, ErrorBox, Loading, useLoad, useToast } from "@/components/ui";
 import { ExcludedNote } from "@/components/requirements";
+import { InsightList, TrendChart } from "@/components/Insights";
 import { api } from "@/lib/api";
 import { initials, num, when } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -15,6 +16,8 @@ import type { Dashboard, Issue } from "@/lib/types";
 function issueHref(i: Issue): string {
   if (i.ref_type === "document" && i.ref_id) return `/dokumen/${i.ref_id}`;
   if (i.ref_type === "factor") return "/faktor";
+  if (i.ref_type === "cbam") return "/kalkulasi#cbam";
+  if (i.ref_type === "profile") return "/pengaturan";
   if (["PENDING_REVIEW", "DOC_REJECTED", "WAITING_APPROVAL"].includes(i.code)) return "/validasi";
   return "/dokumen";
 }
@@ -300,6 +303,22 @@ export default function DashboardPage() {
           </div>
         </section>
       </div>
+
+      {/* ---------- baris insight: tren + temuan otomatis ---------- */}
+      {calc && (
+        <div className="dx-row">
+          <TrendChart data={data} />
+          <section className="dx-card" aria-label={t("Insight", "Insights")}>
+            <div className="dx-card-h">
+              <div>
+                <h2>{t("Insight", "Insights")}</h2>
+                <p>{t(`Temuan otomatis dari kalkulasi v${calc.version}`, `Automatic findings from calculation v${calc.version}`)}</p>
+              </div>
+            </div>
+            <div className="dx-card-b flush"><InsightList calc={calc} data={data} /></div>
+          </section>
+        </div>
+      )}
 
       {/* ---------- baris 2: tindakan + aktivitas ---------- */}
       <div className="dx-row">

@@ -229,6 +229,15 @@ kandidat dinilai dan kandidat lain disimpan agar bisa dipilih dengan satu klik.
 Hasil baca selalu berstatus **perlu diperiksa** sampai perusahaan mengajukannya, dan setiap koreksi tercatat
 di jejak audit.
 
+Pengaman tambahan:
+
+- **Foto & scan**: angka OCR bisa salah walau keyakinannya tinggi (garis tabel terbaca "1": 289,9 → 1.289,9).
+  Untuk dokumen hasil OCR tidak ada konfirmasi massal; setiap angka harus dicocokkan dengan gambar, dan pengajuan
+  ditolak (422) sampai semua angka dikonfirmasi.
+- **Angka janggal antarbulan**: tagihan listrik yang > 4× atau < ¼ median bulanan ditandai (`ELEC_OUTLIER`).
+- **SEE mustahil** (> 60 t CO₂e/t, mis. kode HS yang terbaca sebagai SEE) dibuang, bukan sekadar diberi keyakinan rendah.
+- **Faktor listrik nilai awal** (`grid_ef` 0,87) memunculkan peringatan dan butir kesiapan CBAM sampai diganti nilai resmi.
+
 ### Mengukur akurasi
 
 `backend/tests/bench` membuat dokumen uji berkunci jawaban (10 kategori, nama berkas acak/menyesatkan) dalam
@@ -244,9 +253,20 @@ python -m tests.bench.run_bench --holdout                    # template yang tid
 python -m tests.bench.dbg path/ke/berkas.pdf bbm             # lihat tata letak & hasil baca satu berkas
 ```
 
-Hasil terakhir (1.320 dokumen): klasifikasi 100%, field 99,4%. Per format: PDF/XLSX/XLS/CSV/DOCX/TXT/scan 100%,
-foto 95,7%, foto ber-EXIF 99,1%, HEIC 91,4%. Ini dokumen sintetis; dokumen perusahaan sungguhan bisa memiliki
-tata letak yang belum terwakili, jadi tetap periksa angka berkeyakinan rendah sebelum mengajukan.
+Hasil terakhir (5.796 dokumen, 25 November 2026): klasifikasi 99,93%, field 99,11%.
+
+| Kelompok | Dokumen | Klasifikasi | Field |
+| --- | --- | --- | --- |
+| Korpus utama, 12 variasi data | 2.052 | 100% | 99,84% |
+| Data baru yang belum pernah dipakai menyetel (`--seed-offset 500`) | 2.052 | 100% | 99,82% |
+| Holdout: template dengan kata & tata letak berbeda | 912 | 100% | 99,76% |
+| OCR tambahan (scan, foto, foto EXIF, HEIC), korpus utama | 540 | 99,8% | 95,7% |
+| OCR tambahan, template holdout | 240 | 98,3% | 90,0% |
+
+PDF/XLSX/XLS/CSV/DOCX/TXT (± 4.750 dokumen) terbaca 100%. Kelemahan nyata ada di **foto dan HEIC**, terutama tabel
+dengan tata letak yang belum dikenal: kolom bisa tertukar (luas lahan terbaca dari kolom tahun tanam) dengan
+keyakinan yang tetap tinggi. Karena itu angka dari foto/scan wajib dikonfirmasi satu per satu (lihat pengaman di
+atas). Ini dokumen sintetis; uji juga dengan dokumen perusahaan sungguhan sebelum dipakai untuk pelaporan.
 
 ---
 
@@ -257,7 +277,9 @@ tata letak yang belum terwakili, jadi tetap periksa angka berkeyakinan rendah se
 | Variabel | Contoh | Keterangan |
 | --- | --- | --- |
 | `DATABASE_URL` | `mysql+pymysql://karbon:karbon123@localhost:3306/karbonlens?charset=utf8mb4` | koneksi MySQL |
-| `JWT_SECRET` | string acak ≥ 32 karakter | **wajib diganti** |
+| `JWT_SECRET` | string acak ≥ 32 karakter | **wajib diganti**; secret contoh atau < 32 karakter memicu peringatan saat startup |
+| `APP_ENV` | `development` / `production` | `production` menolak berjalan dengan `JWT_SECRET` lemah |
+| `LOGIN_MAX_FAILURES` · `LOGIN_WINDOW_MINUTES` | `8` · `15` | batas login gagal per email & per IP (HTTP 429 setelahnya) |
 | `JWT_EXPIRE_HOURS` | `12` | lama sesi login |
 | `STORAGE_DIR` | `./storage` | folder berkas unggahan |
 | `MAX_UPLOAD_MB` | `50` | batas ukuran per berkas |
@@ -333,7 +355,9 @@ karbonlens/
 | PUT/POST | `/api/factors/{id}` · `/api/factors/{id}/approve` | admin |
 | POST | `/api/periods/{id}/calculate` | keduanya |
 | POST | `/api/periods/{id}/lock` · `/reopen` | admin |
-| GET | `/api/periods/{id}/export.xlsx` · `/export.xml` | keduanya |
+| GET | `/api/periods/{id}/export.xlsx` · `/export.xml` (XML memakai angka batas CBAM; 409 bila kalkulasi dibuat sebelum batas CBAM ada) | keduanya |
+| GET/PUT | `/api/periods/{id}/cbam` (verifikasi data aktual & harga karbon dibayar + daftar kesiapan; ubah hanya selama periode belum dikunci) | keduanya |
+| POST | `/api/factors/precursor-defaults` (`{sector, country, value_dir, value_indir, source}`: nilai bawaan prekursor per negara asal, draf) · DELETE `/api/factors/{id}` (hanya faktor per negara) | admin |
 | GET | `/api/periods/{id}/statement` (isi pernyataan; final + kode verifikasi bila periode terkunci, selain itu draf) | keduanya |
 | GET | `/api/public/statements/{kode}` (cek keaslian: ringkasan, status berlaku/digantikan) | publik |
 | GET | `/api/company/requirements` | perusahaan; admin yang ditugaskan (baca) |
@@ -379,6 +403,16 @@ Pembaruan **pembacaan dokumen & faktor BBM**:
    lama saat backend dijalankan; sebelumnya kedua jenis BBM ini memakai faktor solar.
 3. Dokumen lama tidak dibaca ulang otomatis. Pakai **Baca ulang** pada dokumen yang ingin memakai pembaca baru.
 
+Pembaruan **CBAM Reg. (EU) 2025/2083** (otomatis saat backend dijalankan):
+
+1. Kolom baru: `companies.main_activity`, `parent_company`, `parent_legal_id`; `facilities.latitude`, `longitude`
+   (6 desimal); `reporting_periods.cbam_verification`, `cbam_carbon_price`.
+2. Dokumen material punya kolom baru `cn_code`, `see_supplier_dir`, `see_supplier_indir`.
+3. Sebelas faktor nilai bawaan prekursor (`prec_def_<sektor>_dir|indir`, `prec_def_markup`) dipasang bernilai 0
+   dan berstatus draf. Faktor ini hanya wajib diisi & disetujui bila ada prekursor Annex I tanpa SEE pemasok.
+4. Kalkulasi lama tidak diubah. Jalankan **Hitung ulang** supaya hasilnya memuat prekursor tersaring, verifikasi,
+   dan harga karbon; ekspor XML menolak kalkulasi lama yang belum punya blok batas CBAM.
+
 Bila ingin mulai bersih, hapus lalu buat ulang database:
 
 ```sql
@@ -412,3 +446,16 @@ lalu jalankan lagi `setup_mysql.sql` dan `python -m app.cli init-db`.
 - Kategori berstatus *Tidak berlaku* tidak dihitung sama sekali (baris rumusnya tidak dibuat) dan dicantumkan
   di lembar **Kategori dikecualikan** (XLSX) serta elemen `ExcludedCategories` (XML). Bila BBM tidak berlaku
   tetapi ada dokumen transportasi berisi volume BBM, BBM transportasi tetap dihitung.
+- Batas CBAM mengikuti Reg. (EU) 2023/956 sebagaimana diubah Reg. (EU) 2025/2083. Prekursor hanya dihitung bila
+  kode CN-nya termasuk Annex I dan negara asalnya di luar EU ETS (27 negara UE, Islandia, Liechtenstein, Norwegia,
+  Swiss). Tanah liat kaolin yang tidak dikalsinasi dikeluarkan. Prekursor Annex I tanpa SEE pemasok memakai nilai
+  bawaan × (1 + mark-up): nilai negara asal (`prec_def_<sektor>_<dir|indir>_<ISO>`, ditambahkan admin di halaman
+  Faktor emisi) dipakai lebih dulu, selain itu nilai sektor. SEE langsung dan tidak langsung prekursor dijumlahkan ke
+  SEE langsung/tidak langsung produk masing-masing. Material tanpa kode CN dihitung konservatif dan ditandai. Kode HS
+  6 digit dan BTKI 8 digit diterima (6 digit pertamanya sama dengan CN), kecuali kaolin yang perlu CN 2507 00 80.
+- Total batas CBAM dibulatkan ke ton utuh per komponen, sehingga AttrEm + prekursor = emisi tertanam dan
+  langsung + tidak langsung = total di semua keluaran. Faktor yang dibutuhkan tetapi hilang menghentikan kalkulasi
+  (tidak lagi dihitung nol diam-diam).
+- Berkas XML komunikasi emisi berisi angka batas CBAM (bukan jejak karbon produk), identitas operator &
+  koordinat instalasi, prekursor beserta metodenya, status verifikasi, dan harga karbon dibayar. Jejak karbon
+  produk tetap tersedia di XLSX sebagai pembanding. Ringkasan regulasi dan laporan implementasi ada di `docs/`.

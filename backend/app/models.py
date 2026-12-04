@@ -47,6 +47,10 @@ class Company(TimestampMixin, Base):
     city: Mapped[str | None] = mapped_column(String(100))
     postal_code: Mapped[str | None] = mapped_column(String(10))
     phone: Mapped[str | None] = mapped_column(String(40))
+    # registrasi operator di registri CBAM (Reg. 2025/2083 Pasal 3(31) & 10(2)(a),(c))
+    main_activity: Mapped[str | None] = mapped_column(String(200))     # kegiatan ekonomi utama instalasi
+    parent_company: Mapped[str | None] = mapped_column(String(200))    # entitas pengendali / induk
+    parent_legal_id: Mapped[str | None] = mapped_column(String(64))    # nomor registrasi induk
     # parameter perhitungan
     gwp_set: Mapped[str] = mapped_column(String(8), default="AR5")
     allocation_method: Mapped[str] = mapped_column(String(16), default="economic")
@@ -91,6 +95,9 @@ class Facility(TimestampMixin, Base):
     capacity_tph: Mapped[Decimal | None] = mapped_column(NUM)  # ton TBS per jam
     soil_type: Mapped[str | None] = mapped_column(String(20))  # mineral | gambut | campuran
     address: Mapped[str | None] = mapped_column(Text)
+    # koordinat instalasi, 6 desimal (Reg. 2025/2083 Pasal 10(2)(b))
+    latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
 
     company: Mapped[Company] = relationship(back_populates="facilities")
 
@@ -122,6 +129,10 @@ class ReportingPeriod(TimestampMixin, Base):
     # salinan status kebutuhan efektif saat dikunci ({kode: {status, reason, ...}}); perubahan status
     # setelah itu tidak memengaruhi periode ini. Dikosongkan lagi saat revisi dibuka.
     requirements_snapshot: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    # data CBAM periode (Reg. 2025/2083): hasil verifikasi data aktual (Pasal 8) dan harga karbon dibayar (Pasal 9).
+    # Disalin ke hasil kalkulasi saat dihitung, sehingga ikut dibekukan ketika periode dikunci.
+    cbam_verification: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    cbam_carbon_price: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
 
 class DocumentType(Base):
@@ -336,3 +347,50 @@ class Statement(Base):
     issued_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     issued_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     superseded_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class Message(Base):
+    """Pesan per perusahaan. channel: review = perusahaan ↔ admin peninjau; support = perusahaan ↔ superadmin.
+
+    Admin peninjau boleh membaca jalur support perusahaan yang ditugaskan (konteks), tetapi tidak menulis di sana;
+    superadmin tidak bisa membaca jalur review (soal angka emisi bukan wewenangnya)."""
+    __tablename__ = "messages"
+    __table_args__ = (Index("ix_message_thread", "company_id", "channel", "id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"))
+    channel: Mapped[str] = mapped_column(String(10))  # review | support
+    sender_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    sender_role: Mapped[str] = mapped_column(String(12))
+    body: Mapped[str] = mapped_column(Text)
+    # pesan bisa merujuk dokumen atau periode tertentu ("tentang dokumen X")
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    period_id: Mapped[int | None] = mapped_column(ForeignKey("reporting_periods.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class MessageRead(Base):
+    """Penanda terakhir dibaca per pengguna per percakapan (untuk badge belum dibaca)."""
+    __tablename__ = "message_reads"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True)
+    channel: Mapped[str] = mapped_column(String(10), primary_key=True)
+    last_read_id: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class MessageAttachment(Base):
+    """Lampiran pesan (gambar/PDF). TIDAK ikut perhitungan; bisa dipindah ke pipeline dokumen oleh perusahaan.
+
+    Diunggah lebih dulu (message_id kosong, milik pengunggah), lalu ditempelkan ke pesan saat dikirim."""
+    __tablename__ = "message_attachments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    channel: Mapped[str] = mapped_column(String(10))
+    message_id: Mapped[int | None] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), index=True)
+    uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    filename: Mapped[str] = mapped_column(String(255))
+    stored_path: Mapped[str] = mapped_column(String(500))
+    mime: Mapped[str] = mapped_column(String(60))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    promoted_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

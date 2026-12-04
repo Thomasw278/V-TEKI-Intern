@@ -8,22 +8,19 @@ import { ApiError } from "@/lib/api";
 import { statusLabel, type Tone } from "@/lib/format";
 import { locale, useLang, useT } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
-import { IconLock, IconMoon, IconSun, IconX, LogoMark } from "./Icons";
+import { BrandLogo, BrandWordmark, IconLock, IconMoon, IconSun, IconX } from "./Icons";
 
-export { LogoMark };
+export { BrandLogo, BrandWordmark };
 
 /* ------------------------------------------------------------------ Logo & Brand */
-export function Logo({ size = 28 }: { size?: number }) {
-  return <LogoMark size={size} />;
+export function Logo({ height = 64 }: { height?: number }) {
+  return <BrandLogo height={height} />;
 }
 
-export function Brand({ size = 26, className = "" }: { size?: number; className?: string }) {
+export function Brand({ height = 18, className = "" }: { height?: number; className?: string }) {
   return (
     <span className={`brand-identity ${className}`}>
-      <LogoMark size={size} />
-      <span className="brand-text">
-        <span className="brand-wordmark">KarbonLens</span>
-      </span>
+      <BrandWordmark height={height} />
     </span>
   );
 }

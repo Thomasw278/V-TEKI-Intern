@@ -41,6 +41,8 @@ def _norm(s: str) -> str:
 def field_ok(key: str, truth, got: str | None) -> bool:
     if got is None:
         return False
+    if key == "cn_code":  # "7208 51 20" = "7208.51.20" = "72085120"
+        return re.sub(r"\D", "", str(truth)) == re.sub(r"\D", "", str(got))
     if isinstance(truth, (int, float)) and not isinstance(truth, bool):
         try:
             g = float(got)

@@ -4,7 +4,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..core.catalog import DEFAULT_FACTORS, DOC_TYPES
+from ..core.catalog import DEFAULT_FACTORS, DOC_TYPES, PRECURSOR_DEFAULT_FACTORS
 from ..i18n import EXACT
 from ..models import Company, DocumentType, EmissionFactor, Facility, Product, ReportingPeriod, User
 from ..schemas import RegisterIn
@@ -59,6 +59,10 @@ def ensure_all_company_factors(db: Session) -> int:
         if missing:
             create_company_factors(db, company)
             n += len(missing)
+    # nama & satuan faktor nilai bawaan prekursor milik sistem mengikuti katalog (nilai & sumber tetap milik admin)
+    spec = {f.code: f for f in PRECURSOR_DEFAULT_FACTORS}
+    for row in db.scalars(select(EmissionFactor).where(EmissionFactor.code.in_(spec))):
+        row.name, row.unit = spec[row.code].name, spec[row.code].unit
     db.commit()
     return n
 

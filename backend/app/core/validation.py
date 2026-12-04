@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from .aggregation import COUNTED_STATUSES, DocInput
 from .catalog import DOC_TYPE_BY_CODE, DOC_TYPES, FACTOR_BY_CODE
-from .engine import D0, ActivityData, d
+from .engine import D0, ActivityData, d, precursor_plan
 
 LOW_CONFIDENCE = 0.75
 
@@ -98,11 +98,16 @@ def _lookup(d: dict, item: int, key: str, default=None):
     return d.get(key, default) if item == 0 or (item, key) not in d else default
 
 
+OCR_METHODS = ("ocr", "pdf+ocr")
+
+
 def validate_document(type_code: str | None, fields, confidence: dict, confirmed: dict,
-                      supporting: bool = False) -> list[Issue]:
+                      supporting: bool = False, ocr: bool = False) -> list[Issue]:
     """`fields` boleh satu dict (dokumen satu item) atau daftar item (dokumen tabel).
 
     `supporting` = jenis dokumen pendukung buatan superadmin: hanya bukti, tanpa field angka.
+    `ocr` = dokumen dibaca dari gambar (foto/scan). Angka OCR bisa salah walau keyakinannya tinggi (mis. garis tabel
+    terbaca "1": 289,9 → 1.289,9), jadi setiap angka wajib dikonfirmasi manusia sebelum diajukan.
     """
     if supporting:
         return []
@@ -131,6 +136,10 @@ def validate_document(type_code: str | None, fields, confidence: dict, confirmed
                 issues.append(Issue("warning", "LOW_CONFIDENCE", f"{pre}{spec.label} perlu dicek",
                                     f"Keyakinan ekstraksi {conf:.2f}. Konfirmasi atau koreksi nilainya.".replace("0.", "0,"),
                                     "field", ref(spec.key)))
+            elif ocr and not empty and spec.kind == "number" and ok is False:
+                issues.append(Issue("warning", "OCR_UNCONFIRMED", f"{pre}{spec.label} dari foto/scan belum dicek",
+                                    "Angka hasil foto atau scan bisa salah baca walau keyakinannya tinggi. Cocokkan dengan "
+                                    "gambar sumber lalu konfirmasi.", "field", ref(spec.key)))
 
         num = lambda k: d(it[k]) if k in it and it[k] not in (None, "") else None  # noqa: E731
         try:
@@ -170,6 +179,7 @@ def validate_document(type_code: str | None, fields, confidence: dict, confirmed
 # Rincian kebutuhan data per kategori (seperti daftar periksa konsultan)
 SUB_REQUIREMENTS: dict[str, list[tuple[str, str, str, bool]]] = {
     "material": [("quantity_t", "Material masuk", "Faktur pembelian / surat jalan", True),
+                 ("cn_code", "Kode CN material", "Faktur / sertifikat pemasok (penentu barang Annex I CBAM)", False),
                  ("see_supplier", "SEE pemasok", "Sertifikat atau data emisi pemasok", False)],
     "listrik": [("kwh_purchased", "Listrik kebun & pabrik dari PLN", "Tagihan / rekening listrik", True),
                 ("_months", "Cakupan 12 bulan", "Satu tagihan per bulan atau rekap tahunan", True),
@@ -335,6 +345,27 @@ def validate_period(
         issues.append(Issue("warning", "ELEC_MONTHS", f"Tagihan listrik {len(months)} dari 12 bulan",
                             "Bulan belum ada: " + ", ".join(names[m - 1] for m in missing), "category", "listrik"))
 
+    # Angka janggal antarbulan: satu tagihan listrik jauh di atas/bawah bulan lain biasanya salah baca
+    # (OCR menambah/menghilangkan digit, atau kWh tertukar dengan nomor meter).
+    monthly = []
+    for x in counted:
+        if x.type_code != "listrik":
+            continue
+        for it in x.all_items:
+            kwh = d(it.get("kwh_purchased")) if it.get("kwh_purchased") not in (None, "") else None
+            if kwh and kwh > 0:
+                monthly.append((x, it, kwh))
+    if "listrik" not in act.excluded and len(monthly) >= 4:
+        vals = sorted(k for _, _, k in monthly)
+        median = vals[len(vals) // 2]
+        for x, it, kwh in monthly:
+            if median > 0 and (kwh > median * 4 or kwh < median / 4):
+                label = it.get("billing_month") or (x.name or f"#{x.id}")
+                issues.append(Issue("warning", "ELEC_OUTLIER", f"Tagihan listrik {label} tidak lazim",
+                                    f"{kwh:,.0f} kWh, sedangkan median bulanan {median:,.0f} kWh (selisih > 4×). "
+                                    "Periksa kemungkinan salah baca atau tagihan yang dobel.".replace(",", "."),
+                                    "document", str(x.id)))
+
     # Bulan listrik yang sama di lebih dari satu dokumen (mis. rekap tahunan + tagihan bulanan) = terhitung ganda.
     # Dibedakan per ID pelanggan: dua meter berbeda di bulan yang sama itu wajar.
     by_month: dict[tuple[str, int, int], list[DocInput]] = {}
@@ -357,13 +388,15 @@ def validate_period(
                                 "Bila dokumen itu rekap dari tagihan yang sama, kWh terhitung ganda: hapus salah satu.",
                                 "document", str(xs[-1].id)))
 
-    # Prekursor tanpa SEE pemasok: dihitung nol, padahal CBAM mewajibkan SEE terverifikasi atau nilai bawaan + mark-up
+    # Prekursor tanpa SEE pemasok: barang Annex I memakai nilai bawaan + mark-up (Reg. 2025/2083 Annex IV titik 4.1);
+    # material tanpa kode CN belum bisa dipastikan, jadi masih dihitung nol bila SEE-nya juga kosong.
     if "material" not in act.excluded:
-        no_see = [m for m in act.materials if m.see <= 0]
+        plan, _ = precursor_plan(act.materials)
+        no_see = [p for p in plan if p["status"] == "unclassified" and p["method"] == "none"]
         if no_see:
-            issues.append(Issue("warning", "PRECURSOR_NO_SEE", f"{len(no_see)} material tanpa SEE pemasok",
-                                ", ".join(m.name for m in no_see[:5]) + " dihitung 0 t CO2e. Isi SEE dari sertifikat pemasok, "
-                                "atau nilai bawaan Default Values Act CBAM beserta mark-up.", "category", "material"))
+            issues.append(Issue("warning", "PRECURSOR_NO_SEE", f"{len(no_see)} material tanpa SEE pemasok dan kode CN",
+                                ", ".join(p["name"] for p in no_see[:5]) + " dihitung 0 t CO2e. Isi kode CN (barang Annex I "
+                                "otomatis memakai nilai bawaan + mark-up) atau SEE dari sertifikat pemasok.", "category", "material"))
 
     # Produk
     for p in act.products:
@@ -402,4 +435,65 @@ def validate_period(
         names = ", ".join(FACTOR_BY_CODE[c].name if c in FACTOR_BY_CODE else c for c in drafts)
         issues.append(Issue("warning", "FACTOR_DRAFT", f"{len(drafts)} faktor emisi belum disetujui",
                             f"Draf: {names}. Hasil hanya untuk internal sampai disetujui admin peninjau.", "factor"))
+    return issues
+
+
+# ---------------------------------------------------------------------------------------------
+# Kesiapan data CBAM — Reg. (EU) 2023/956 diubah Reg. (EU) 2025/2083 (Pasal 8, 9, 10; Annex IV titik 3 & 4.1)
+# ---------------------------------------------------------------------------------------------
+def validate_cbam(act: ActivityData, factors: dict[str, Decimal], registration: dict) -> list[Issue]:
+    """Isu yang menghalangi angka batas CBAM dipakai deklaran. `registration` = data Pasal 10(2) perusahaan."""
+    issues: list[Issue] = []
+    info = act.cbam_info or {}
+
+    if "material" not in act.excluded and act.materials:
+        plan, _ = precursor_plan(act.materials, factors)
+        zero = [p for p in plan if p["method"] == "default" and p["see_dir"] + p["see_indir"] <= 0]
+        if zero:
+            issues.append(Issue("critical", "PRECURSOR_DEFAULT_EMPTY", "Nilai bawaan prekursor belum diisi",
+                                ", ".join(p["name"] for p in zero[:5]) + " adalah barang Annex I tanpa SEE pemasok. "
+                                "Isi nilai bawaan sektornya dari Default Values Act (atau SEE pemasok), karena saat ini "
+                                "dihitung nol.", "factor"))
+        no_cn = [p for p in plan if p["status"] == "unclassified"]
+        if no_cn:
+            issues.append(Issue("warning", "PRECURSOR_NO_CN", f"{len(no_cn)} material tanpa kode CN",
+                                ", ".join(p["name"] for p in no_cn[:5]) + " belum bisa dipastikan termasuk barang Annex I. "
+                                "Sementara dihitung konservatif sebagai prekursor.", "category", "material"))
+        total_only = [p for p in plan if p["method"] == "supplier_total"]
+        if total_only:
+            issues.append(Issue("info", "PRECURSOR_SEE_TOTAL", f"{len(total_only)} prekursor hanya punya SEE total",
+                                "SEE pemasok tidak dipisah langsung/tidak langsung, jadi seluruhnya dicatat sebagai emisi "
+                                "langsung. Minta rinciannya ke pemasok.", "category", "material"))
+
+    cp = info.get("carbon_price") or {}
+    if cp.get("status") not in ("none", "paid"):
+        issues.append(Issue("warning", "CBAM_CARBON_PRICE_UNSET", "Harga karbon belum dinyatakan",
+                            "Nyatakan ada atau tidaknya harga karbon yang dibayar di negara ketiga (Pasal 9, 10(5)(d)). "
+                            "Bila tidak ada, pilih \"Tidak ada\" supaya tercatat nol.", "cbam"))
+    elif cp.get("status") == "paid":
+        entries = cp.get("entries") or []
+        bad = [e for e in entries if not (e.get("certifier_name") and e.get("certifier_contact") and e.get("evidence"))
+               or d(e.get("covered_t")) <= 0 or d(e.get("price_per_t")) <= 0]
+        if not entries or bad:
+            issues.append(Issue("critical", "CBAM_CARBON_PRICE_INCOMPLETE", "Data harga karbon belum lengkap",
+                                "Setiap baris harga karbon perlu harga, emisi yang dikenai, bukti pembayaran, serta nama dan "
+                                "kontak pihak independen yang mensertifikasi (Pasal 9(2)).", "cbam"))
+
+    ver = info.get("verification") or {}
+    if ver.get("status") == "verified" and not (ver.get("verifier_name") and ver.get("accreditation_id")
+                                               and ver.get("report_date")):
+        issues.append(Issue("critical", "CBAM_VERIFICATION_INCOMPLETE", "Data verifikasi belum lengkap",
+                            "Isi nama verifikator, nomor akreditasi, dan tanggal laporan verifikasi (Pasal 8(1), 18).", "cbam"))
+    elif ver.get("status") != "verified":
+        issues.append(Issue("info", "CBAM_UNVERIFIED", "Emisi tertanam belum diverifikasi",
+                            "Data aktual wajib diverifikasi verifikator terakreditasi sebelum dipakai deklaran CBAM "
+                            "(Pasal 8(1)). Catat hasil verifikasi setelah laporan terbit.", "cbam"))
+
+    missing = [label for key, label in (("legal_id", "nomor registrasi usaha (NIB)"), ("address", "alamat"),
+                                        ("main_activity", "kegiatan ekonomi utama"),
+                                        ("coordinates", "koordinat pabrik 6 desimal")) if not registration.get(key)]
+    if missing:
+        issues.append(Issue("warning", "CBAM_REGISTRATION_INCOMPLETE", "Data registrasi operator belum lengkap",
+                            "Belum diisi: " + ", ".join(missing) + ". Data ini diminta saat operator mendaftar di registri "
+                            "CBAM (Pasal 10(2)).", "profile"))
     return issues

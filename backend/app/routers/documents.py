@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..core.catalog import DOC_TYPE_BY_CODE
 from ..core.layout import IMAGE_EXT, _register_heif
-from ..core.validation import validate_document
+from ..core.validation import OCR_METHODS, validate_document
 from ..database import get_db
 from ..deps import Ctx, company_ctx, ctx_roles, current_user, get_document, get_period
 from ..models import Document, ExtractedField, Facility, ReportingPeriod, User, utcnow
@@ -143,7 +143,8 @@ def _detail(doc: Document, db: Session) -> DocumentDetail:
     if doc.status not in ("uploaded", "processing"):
         items, conf, confirmed = doc_items(doc)
         issues = [i.to_dict() for i in validate_document(doc.type_code, items, conf, confirmed,
-                                                         supporting=req.is_supporting(db, doc.type_code))]
+                                                         supporting=req.is_supporting(db, doc.type_code),
+                                                         ocr=(doc.extract_method or "") in OCR_METHODS)]
     out = DocumentDetail.model_validate({
         **DocumentOut.model_validate(doc).model_dump(),
         "fields": [FieldOut.model_validate(f) for f in doc.fields],
@@ -349,6 +350,17 @@ def submit_doc(doc_id: int, ctx: Ctx = Depends(owner), db: Session = Depends(get
         raise HTTPException(status.HTTP_409_CONFLICT, "Dokumen masih dibaca. Tunggu sampai selesai.")
     if doc.status == "approved":
         raise HTTPException(status.HTTP_409_CONFLICT, "Dokumen sudah disetujui admin")
+    if (doc.extract_method or "") in OCR_METHODS:
+        # foto/scan: setiap angka harus sudah dicocokkan manusia; pengajuan tidak boleh mengonfirmasinya diam-diam
+        spec = {f.key: f for f in DOC_TYPE_BY_CODE[doc.type_code].fields} if doc.type_code in DOC_TYPE_BY_CODE else {}
+        todo = [f for f in doc.fields if not f.confirmed and f.value_num is not None
+                and (spec.get(f.key) is None or spec[f.key].kind == "number")]
+        if todo:
+            raise HTTPException(422, {"message": f"{len(todo)} angka dari foto/scan belum dikonfirmasi. Cocokkan tiap angka "
+                                                 "dengan gambar sumber, lalu ajukan lagi.",
+                                      "issues": [{"severity": "critical", "code": "OCR_UNCONFIRMED", "title": f.label,
+                                                  "message": "Belum dikonfirmasi", "ref_type": "field", "ref_id": str(f.id)}
+                                                 for f in todo[:20]]})
     for f in doc.fields:
         f.confirmed = True
     items, _, _ = doc_items(doc)

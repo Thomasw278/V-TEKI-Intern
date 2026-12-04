@@ -28,7 +28,7 @@ function shown(f: ExtractedField | undefined, spec?: DocTypeField): string {
 export default function DocumentDetailPage() {
   const t = useT();
   const { id } = useParams<{ id: string }>();
-  const { period, isAdmin, epoch } = useSession();
+  const { period, isAdmin, epoch, company } = useSession();
   const { refreshSummary } = useSummary();
   const toast = useToast();
   const [selId, setSelId] = useState<number | null>(null);
@@ -90,7 +90,9 @@ export default function DocumentDetailPage() {
   const pending = Object.keys(edits).length > 0;
   // antrean pemeriksaan: angka yang belum dikonfirmasi, keyakinan terendah lebih dulu
   const unconfirmed = doc.fields.filter((f) => !f.confirmed);
-  const sure = unconfirmed.filter((f) => f.confidence >= 0.9);
+  // foto/scan: angka OCR bisa salah walau keyakinannya tinggi → tidak ada konfirmasi massal, cek satu per satu
+  const fromImage = doc.extract_method === "ocr" || doc.extract_method === "pdf+ocr";
+  const sure = fromImage ? [] : unconfirmed.filter((f) => f.confidence >= 0.9);
   const queue = [...unconfirmed].sort((a, b) => a.confidence - b.confidence);
 
   const update = (d: DocumentDetail) => { setData({ doc: d, types: data.types }); setServerIssues(null); refreshSummary(); };
@@ -187,6 +189,11 @@ export default function DocumentDetailPage() {
             await reload(true);
           }, t("Dokumen dibaca ulang", "Document re-read"))}><IconRefresh size={15} />{t("Baca ulang", "Re-read")}</Button>
         )}
+        {company && (
+          <Link className="btn ghost sm" href={`/pesan?c=${company.id}&ch=review&doc=${doc.id}&docname=${encodeURIComponent(doc.original_name)}`}>
+            <IconSend size={15} />{isAdmin ? t("Pesan ke perusahaan", "Message the company") : t("Tanya admin", "Ask the reviewer")}
+          </Link>
+        )}
       </PageHead>
 
       {processing && <div className="banner info"><span className="spinner" /><span className="grow">{t("Sistem sedang membaca dokumen: membuang watermark, menjalankan OCR bila perlu, lalu mencari label dan angka.", "The system is reading the document: removing watermarks, running OCR if needed, then finding labels and figures.")}</span></div>}
@@ -243,6 +250,12 @@ export default function DocumentDetailPage() {
                   <Button size="sm" loading={busy === "sure"} onClick={confirmSure}>
                     <IconCheck size={15} />{t(`Konfirmasi ${sure.length} angka ≥ 90%`, `Confirm ${sure.length} values ≥ 90%`)}
                   </Button>
+                )}
+                {fromImage && unconfirmed.length > 0 && (
+                  <span className="tiny" style={{ flexBasis: "100%", color: "var(--warn-ink)" }}>
+                    {t("Dokumen ini dibaca dari foto/scan. Cocokkan setiap angka dengan gambar sumber; pengajuan ditahan sampai semua angka dikonfirmasi.",
+                      "This document was read from a photo/scan. Compare every value with the source image; submission waits until all values are confirmed.")}
+                  </span>
                 )}
                 <span className="tiny muted" style={{ flexBasis: "100%" }}>{t("Pintasan: N ke angka berikutnya yang perlu dicek, Enter untuk mengonfirmasi angka terpilih.", "Shortcuts: N for the next value to check, Enter to confirm the selected value.")}</span>
               </div>

@@ -53,7 +53,12 @@ DOC_TYPES: tuple[DocType, ...] = (
             FieldSpec("quantity_t", "Kuantitas", "t"),
             FieldSpec("supplier", "Pemasok", kind="text", required=False),
             FieldSpec("country", "Negara asal", kind="text", required=False),
+            # kode CN menentukan apakah material termasuk barang Annex I (prekursor CBAM) — Reg. 2025/2083 Annex I titik 3
+            FieldSpec("cn_code", "Kode CN / HS", kind="text", required=False),
             FieldSpec("see_supplier", "SEE pemasok", "t CO2e/t", required=False),
+            # SEE langsung & tidak langsung dipisah (Methodology Act Eq. 57–58)
+            FieldSpec("see_supplier_dir", "SEE pemasok langsung", "t CO2e/t", required=False),
+            FieldSpec("see_supplier_indir", "SEE pemasok tidak langsung", "t CO2e/t", required=False),
         ),
     ),
     DocType(
@@ -217,6 +222,173 @@ DEFAULT_FACTORS: tuple[FactorSpec, ...] = (
                "Asumsi awal insinerasi limbah B3. Ganti dengan faktor dari pengolah limbah berizin yang dipakai", False),
 )
 
+
+# ---------------------------------------------------------------------------------------------
+# CBAM — barang Annex I, negara EU ETS, dan nilai bawaan prekursor (Reg. (EU) 2023/956 diubah 2025/2083)
+# ---------------------------------------------------------------------------------------------
+CBAM_SECTORS: dict[str, str] = {
+    "semen": "Semen", "listrik": "Listrik", "pupuk": "Pupuk", "besi_baja": "Besi & baja",
+    "aluminium": "Aluminium", "hidrogen": "Hidrogen",
+}
+
+# Kode CN Annex I Reg. 2023/956 (prefiks). Entri 8 digit berakhiran "00" adalah satu subpos HS 6 digit utuh, jadi ditulis
+# 6 digit: kode HS 6 digit dan kode BTKI/AHTN 8 digit Indonesia (6 digit pertamanya = HS) ikut terklasifikasi benar.
+# Satu-satunya pemecahan 8 digit sungguhan adalah 2507 00 80 (tanah liat kaolin lain), yang harus ditulis lengkap.
+_ANNEX_I: tuple[tuple[str, str], ...] = (
+    ("25070080", "semen"), ("252310", "semen"), ("252321", "semen"), ("252329", "semen"),
+    ("252330", "semen"), ("252390", "semen"),
+    ("271600", "listrik"),
+    ("280800", "pupuk"), ("2814", "pupuk"), ("283421", "pupuk"), ("3102", "pupuk"), ("3105", "pupuk"),
+    ("260112", "besi_baja"), ("72", "besi_baja"),
+    *((c, "besi_baja") for c in ("7301", "7302", "7303", "7304", "7305", "7306", "7307", "7308", "7309", "7310",
+                                 "7311", "7318", "7326")),
+    *((c, "aluminium") for c in ("7601", "7603", "7604", "7605", "7606", "7607", "7608", "7609", "7610", "7611",
+                                 "7612", "7613", "7614", "7616")),
+    ("280410", "hidrogen"),
+)
+# pengecualian di dalam prefiks di atas: 3105 60; 7204 (skrap); 7202 kecuali ferro-mangan (72021), ferro-krom (72024),
+# ferro-nikel (72026)
+_ANNEX_I_EXCEPT = ("310560", "7204")
+_FERRO_INCLUDED = ("72021", "72024", "72026")
+KAOLIN_CN = "25070080"
+
+
+def normalise_cn(code: str | None) -> str:
+    """'7208 51 20' / '7208.51.20' / 'ex 2507 00 80' / 'HS 7306.30' → digit saja."""
+    return re.sub(r"\D", "", code or "")
+
+
+def annex_i_sector(code: str | None) -> tuple[str | None, str]:
+    """Sektor CBAM untuk kode CN (atau HS 6 digit / BTKI 8 digit), atau (None, alasan).
+
+    Mengikuti Annex I Reg. 2023/956 sebagaimana diubah Reg. 2025/2083 (titik 28). Hasil "ambigu" bila kode
+    terlalu pendek untuk entri yang lebih rinci (mis. '2507 00' bisa kaolin atau bukan)."""
+    cn = normalise_cn(code)
+    if len(cn) < 4:
+        return None, "Kode CN kosong atau kurang dari 4 digit"
+    if any(cn.startswith(x) for x in _ANNEX_I_EXCEPT) or (cn.startswith("7202") and not cn.startswith(_FERRO_INCLUDED)
+                                                          and len(cn) >= 5):
+        return None, "Kode CN dikecualikan dari Annex I (skrap, ferro-alloy lain, atau 3105 60)"
+    if cn == "7202":
+        return None, "Kode CN 7202 kurang lengkap; hanya ferro-mangan, ferro-krom, dan ferro-nikel yang termasuk Annex I"
+    for prefix, sector in _ANNEX_I:
+        if cn.startswith(prefix):
+            return sector, ""
+        if len(cn) < len(prefix) and prefix.startswith(cn):
+            return None, f"Kode CN {cn} kurang lengkap; tulis 8 digit untuk memastikan termasuk Annex I"
+    return None, "Bukan barang Annex I CBAM"
+
+
+# Annex III titik 1 (negara/wilayah di luar UE yang dikecualikan karena EU ETS berlaku atau terhubung penuh) + 27 negara UE.
+# Emisi prekursor dari negara-negara ini sudah dikenai EU ETS → tidak dihitung lagi (Annex IV titik 3, recital 18).
+EU_ETS_COUNTRIES: dict[str, tuple[str, ...]] = {
+    "AT": ("austria",), "BE": ("belgia", "belgium"), "BG": ("bulgaria",), "HR": ("kroasia", "croatia"),
+    "CY": ("siprus", "cyprus"), "CZ": ("ceko", "republik ceko", "czechia", "czech republic"), "DK": ("denmark",),
+    "EE": ("estonia",), "FI": ("finlandia", "finland"), "FR": ("prancis", "perancis", "france"),
+    "DE": ("jerman", "germany"), "GR": ("yunani", "greece"), "HU": ("hungaria", "hungary"),
+    "IE": ("irlandia", "ireland"), "IT": ("italia", "italy"), "LV": ("latvia",), "LT": ("lituania", "lithuania"),
+    "LU": ("luksemburg", "luxembourg"), "MT": ("malta",), "NL": ("belanda", "netherlands"),
+    "PL": ("polandia", "poland"), "PT": ("portugal",), "RO": ("rumania", "romania"), "SK": ("slowakia", "slovakia"),
+    "SI": ("slovenia",), "ES": ("spanyol", "spain"), "SE": ("swedia", "sweden"),
+    "IS": ("islandia", "iceland"), "LI": ("liechtenstein",), "NO": ("norwegia", "norway"),
+    "CH": ("swiss", "switzerland", "swis"),
+}
+_ETS_NAMES = {n: iso for iso, names in EU_ETS_COUNTRIES.items() for n in names}
+
+
+def ets_country(country: str | None) -> str | None:
+    """Kode ISO negara EU ETS/terhubung bila `country` salah satunya, selain itu None."""
+    c = (country or "").strip()
+    if not c:
+        return None
+    if len(c) == 2 and c.upper() in EU_ETS_COUNTRIES:
+        return c.upper()
+    if c.upper() == "EL":
+        return "GR"
+    low = re.sub(r"\s+", " ", c.lower())
+    if low in _ETS_NAMES:
+        return _ETS_NAMES[low]
+    return next((iso for n, iso in _ETS_NAMES.items() if re.search(rf"\b{re.escape(n)}\b", low)), None)
+
+
+# Negara pengekspor umum di luar EU ETS → ISO 3166-1 alpha-2 (untuk nilai bawaan per negara asal, Annex IV titik 4.1)
+OTHER_COUNTRIES: dict[str, tuple[str, ...]] = {
+    "ID": ("indonesia",), "CN": ("china", "tiongkok", "cina", "rrt"), "IN": ("india",), "MY": ("malaysia",),
+    "VN": ("vietnam", "viet nam"), "TH": ("thailand",), "KR": ("korea selatan", "south korea", "korea"),
+    "JP": ("jepang", "japan"), "TR": ("turki", "turkey", "türkiye", "turkiye"), "RU": ("rusia", "russia"),
+    "UA": ("ukraina", "ukraine"), "US": ("amerika serikat", "united states", "usa", "amerika"),
+    "BR": ("brasil", "brazil"), "ZA": ("afrika selatan", "south africa"), "EG": ("mesir", "egypt"),
+    "SA": ("arab saudi", "saudi arabia"), "AE": ("uni emirat arab", "united arab emirates", "uae"),
+    "TW": ("taiwan",), "SG": ("singapura", "singapore"), "AU": ("australia",), "CA": ("kanada", "canada"),
+    "MX": ("meksiko", "mexico"), "PH": ("filipina", "philippines"), "GB": ("inggris", "britania raya", "united kingdom", "uk"),
+    "QA": ("qatar",), "OM": ("oman",), "BH": ("bahrain",), "IR": ("iran",), "PK": ("pakistan",), "BD": ("bangladesh",),
+    "KZ": ("kazakhstan",), "RS": ("serbia",), "BA": ("bosnia", "bosnia dan herzegovina", "bosnia and herzegovina"),
+    "ME": ("montenegro",), "MK": ("makedonia utara", "north macedonia"), "AL": ("albania",), "GE": ("georgia",),
+    "MD": ("moldova",), "BY": ("belarus",), "AR": ("argentina",), "CL": ("chili", "chile"), "PE": ("peru",),
+    "CO": ("kolombia", "colombia"), "DZ": ("aljazair", "algeria"), "MA": ("maroko", "morocco"), "TN": ("tunisia",),
+    "NG": ("nigeria",), "MZ": ("mozambik", "mozambique"), "NZ": ("selandia baru", "new zealand"),
+}
+_ALL_NAMES = {**_ETS_NAMES, **{n: iso for iso, names in OTHER_COUNTRIES.items() for n in names}}
+
+
+def country_iso(country: str | None) -> str | None:
+    """Kode ISO 2 huruf dari kode atau nama negara (Indonesia/Inggris), atau None bila tidak dikenali."""
+    c = (country or "").strip()
+    if not c:
+        return None
+    if re.fullmatch(r"[A-Za-z]{2}", c):
+        return "GR" if c.upper() == "EL" else c.upper()
+    low = re.sub(r"\s+", " ", c.lower())
+    if low in _ALL_NAMES:
+        return _ALL_NAMES[low]
+    # nama terpanjang dulu supaya "korea selatan" tidak kalah oleh "korea"
+    for n in sorted(_ALL_NAMES, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(n)}\b", low):
+            return _ALL_NAMES[n]
+    return None
+
+
+def country_in_text(text: str) -> str | None:
+    """Nama negara yang dikenal di dalam teks, juga bila OCR menempelkannya ke label ("Country of origindia").
+    Nama terpanjang menang ("korea selatan" sebelum "korea"). Nama harus berakhir di batas kata ("perusahaan" bukan
+    "Peru"); awalnya boleh menempel ke label hanya untuk nama > 3 huruf, nama pendek harus kata utuh."""
+    low = (text or "").lower()
+    for n in sorted(_ALL_NAMES, key=len, reverse=True):
+        if re.search((rf"{re.escape(n)}\b" if len(n) > 3 else rf"\b{re.escape(n)}\b"), low):
+            return n.title() if len(n) > 3 else n.upper()
+    return None
+
+
+PRECURSOR_SECTORS = ("besi_baja", "aluminium", "semen", "pupuk", "hidrogen")
+MARKUP_CODE = "prec_def_markup"
+PRECURSOR_PREFIX = "prec_def_"
+
+
+def precursor_default_code(sector: str, kind: str, iso: str | None = None) -> str:
+    """Kode faktor nilai bawaan prekursor: kind = dir | indir; `iso` = negara asal (nilai bawaan per negara)."""
+    return f"prec_def_{sector}_{kind}" + (f"_{iso.upper()}" if iso else "")
+
+
+def is_precursor_default(code: str) -> bool:
+    return code.startswith(PRECURSOR_PREFIX)
+
+
+# Nilai bawaan prekursor bernilai 0 dan berstatus draf sampai admin mengisinya dari Default Values Act.
+# Faktor ini hanya wajib disetujui bila benar-benar dipakai (prekursor Annex I tanpa SEE pemasok).
+PRECURSOR_DEFAULT_FACTORS: tuple[FactorSpec, ...] = (
+    *(FactorSpec(precursor_default_code(s, k), f"Nilai bawaan prekursor {CBAM_SECTORS[s].lower()} — "
+                 f"{'langsung' if k == 'dir' else 'tidak langsung'}", Decimal("0"), "t CO2e/t",
+                 "Default Values Act CBAM (IR (EU) 2025/2621), tanpa mark-up; bila data negara asal tidak andal dipakai "
+                 "rata-rata 10 negara pengekspor dengan intensitas tertinggi (Reg. 2025/2083 Annex IV titik 4.1). "
+                 "Ganti dengan nilai bawaan negara asal prekursor", False)
+      for s in PRECURSOR_SECTORS for k in ("dir", "indir")),
+    FactorSpec(MARKUP_CODE, "Mark-up nilai bawaan prekursor (0,10 = 10%)", Decimal("0"), "fraksi",
+               "Mark-up proporsional di atas nilai bawaan (Reg. 2025/2083 Annex IV titik 4.1). "
+               "Ganti dengan mark-up tahun pelaporan dari Default Values Act", False),
+)
+ON_DEMAND_FACTORS = frozenset(f.code for f in PRECURSOR_DEFAULT_FACTORS)
+DEFAULT_FACTORS = DEFAULT_FACTORS + PRECURSOR_DEFAULT_FACTORS
+
 FACTOR_BY_CODE = {f.code: f for f in DEFAULT_FACTORS}
 
 # Kategori dokumen yang memakai tiap faktor. Faktor yang semua kategorinya berstatus
@@ -237,10 +409,15 @@ FACTOR_CATEGORIES: dict[str, tuple[str, ...]] = {
     "peat_co2": ("lahan",),
     "truck_tkm": ("transport",),
     "waste_default": ("b3",),
+    **{code: ("material",) for code in ON_DEMAND_FACTORS},
 }
 
 
-def factor_in_use(code: str, excluded: set[str] | frozenset[str]) -> bool:
+def factor_in_use(code: str, excluded: set[str] | frozenset[str], needed: set[str] | frozenset[str] | None = None) -> bool:
+    """Faktor ikut dipakai perhitungan. Faktor sesuai kebutuhan (nilai bawaan prekursor, termasuk yang per negara)
+    hanya dipakai bila ada di `needed`."""
+    if code in ON_DEMAND_FACTORS or is_precursor_default(code):
+        return code in (needed or ()) and "material" not in excluded
     cats = FACTOR_CATEGORIES.get(code)
     return not cats or not all(c in excluded for c in cats)
 

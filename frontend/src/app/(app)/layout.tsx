@@ -8,9 +8,9 @@ import { useSession } from "@/lib/session";
 import { SummaryProvider } from "@/lib/summary";
 
 /** Halaman yang tetap bisa dibuka admin tanpa memilih perusahaan. */
-const ADMIN_FREE = ["/admin", "/pengaturan"];
+const ADMIN_FREE = ["/admin", "/pengaturan", "/pesan"];
 /** Superadmin tidak punya konteks perusahaan: hanya ruang kerjanya sendiri dan akun. */
-const SUPER_FREE = ["/superadmin", "/pengaturan"];
+const SUPER_FREE = ["/superadmin", "/pengaturan", "/pesan"];
 
 /** Semua halaman di grup (app) wajib login. Admin harus memilih perusahaan dulu. */
 export default function AppLayout({ children }: { children: ReactNode }) {

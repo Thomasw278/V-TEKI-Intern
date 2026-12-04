@@ -163,10 +163,13 @@ def excluded_details(specs: list[ReqSpec]) -> list[dict]:
              "source": s.source} for s in specs if s.excluded]
 
 
-def used_factors(approved: dict[str, bool], excluded) -> dict[str, bool]:
-    """Faktor yang benar-benar dipakai (faktor milik kategori "Tidak berlaku" saja tidak perlu disetujui)."""
+def used_factors(approved: dict[str, bool], excluded, needed=None) -> dict[str, bool]:
+    """Faktor yang benar-benar dipakai (faktor milik kategori "Tidak berlaku" saja tidak perlu disetujui).
+
+    `needed` = faktor sesuai kebutuhan yang dipakai periode ini (nilai bawaan prekursor CBAM); tanpa itu faktor
+    tersebut dianggap tidak dipakai."""
     ex = set(excluded)
-    return {c: ok for c, ok in approved.items() if factor_in_use(c, ex)}
+    return {c: ok for c, ok in approved.items() if factor_in_use(c, ex, needed)}
 
 
 def pending_exception_codes(db: Session, company_id: int) -> list[str]:

@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useState } from "react";
 import { ContributionBars, EmissionFlow, GroupLegend, Waterfall } from "@/components/charts";
 import { Contours } from "@/components/Contours";
-import { IconArrow, IconChevron } from "@/components/Icons";
+import { CbamDataPanel } from "@/components/CbamDataPanel";
+import { CbamPanel } from "@/components/CbamPanel";
+import { ExcludedNote } from "@/components/requirements";
+import { IconArrow, IconChevron, IconWarn } from "@/components/Icons";
 import { Badge, Button, CountUp, Empty, ErrorBox, Loading, PageHead, useLoad, useToast } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { num, pct, when } from "@/lib/format";
@@ -88,6 +91,15 @@ export default function KalkulasiPage() {
       </PageHead>
 
       {runError && <div className="banner bad anim-shake" role="alert"><span className="grow">{runError}</span></div>}
+      {calc?.stale && canRun && (
+        <div className="banner warn" role="alert">
+          <IconWarn size={16} style={{ flex: "none", marginTop: 2 }} aria-hidden="true" />
+          <span className="grow">{t(`Data berubah ${when(calc.stale_since ?? null)} setelah kalkulasi v${calc.version}. Angka di bawah sudah kedaluwarsa.`,
+            `Data changed ${when(calc.stale_since ?? null)} after calculation v${calc.version}. The figures below are out of date.`)}</span>
+          <Button size="sm" variant="primary" loading={running} onClick={() => run()}>{t("Hitung ulang", "Recalculate")}</Button>
+        </div>
+      )}
+      {calc && <ExcludedNote items={calc.excluded ?? []} />}
       {calc?.has_draft_factors && (
         <div className="banner warn">
           <span className="grow"><b>{t("Hasil masih draf.", "Draft result.")}</b> {t("Ada faktor emisi yang belum disetujui admin peninjau, jadi laporan final belum bisa diterbitkan.", "Some emission factors are not approved by the reviewer yet, so the final report cannot be issued.")}</span>
@@ -102,23 +114,33 @@ export default function KalkulasiPage() {
               "Submit documents, then press Run calculation. Wastewater without documents uses literature defaults and is flagged.")}
           </Empty>
         </section>
-      ) : (
+      ) : null}
+      {!calc && <CbamDataPanel periodId={period.id} onSaved={() => reload(true)} />}
+      {!calc ? null : (
         <>
-          <section className="overview box-3d-contrast" data-ui="true" aria-label={t("Hasil per produk", "Results per product")}>
+          <nav className="section-nav" aria-label={t("Bagian halaman", "Page sections")}>
+            {([["ringkasan", t("Ringkasan", "Summary")], ["grafik", t("Grafik", "Chart")], ["rincian", t("Rincian", "Breakdown")],
+               ["alokasi", t("Alokasi", "Allocation")], ...(calc.cbam ? [["batas-cbam", t("Batas CBAM", "CBAM boundary")]] : []),
+               ["cbam", t("Data CBAM", "CBAM data")]] as [string, string][]).map(([id, label]) => (
+              <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>{label}</a>
+            ))}
+          </nav>
+
+          <section className="overview surface-band" id="ringkasan" data-ui="true" aria-label={t("Hasil per produk", "Results per product")}>
             <Contours className="contours" rings={7} />
             <div>
               <div className="ov-label">{t(`Total emisi periode ${period.year}`, `Total emissions, period ${period.year}`)}</div>
               <div className="ov-big"><CountUp value={calc.total_t} /></div>
               <div className="ov-unit">{t(`t CO₂e · CO₂ biogenik ${num(calc.biogenic_co2_t)} t dilaporkan terpisah`, `t CO₂e · biogenic CO₂ ${num(calc.biogenic_co2_t)} t reported separately`)}</div>
               <div className="split-bar" aria-hidden="true">
-                <span style={{ width: `${share(calc.direct_t)}%`, background: "#43b47c" }} />
+                <span style={{ width: `${share(calc.direct_t)}%`, background: "#6CA4D4" }} />
                 <span style={{ width: `${share(calc.indirect_t)}%`, background: "#d1bb3b" }} />
-                <span style={{ width: `${share(calc.upstream_t)}%`, background: "#64a2e6" }} />
+                <span style={{ width: `${share(calc.upstream_t)}%`, background: "#E6EEF7" }} />
               </div>
               <div className="split-legend">
-                <span><i style={{ background: "#43b47c" }} />{t("Langsung", "Direct")} {num(calc.direct_t)} t</span>
+                <span><i style={{ background: "#6CA4D4" }} />{t("Langsung", "Direct")} {num(calc.direct_t)} t</span>
                 <span><i style={{ background: "#d1bb3b" }} />{t("Listrik", "Electricity")} {num(calc.indirect_t)} t</span>
-                <span><i style={{ background: "#64a2e6" }} />{t("Hulu", "Upstream")} {num(calc.upstream_t)} t</span>
+                <span><i style={{ background: "#E6EEF7" }} />{t("Hulu", "Upstream")} {num(calc.upstream_t)} t</span>
               </div>
             </div>
             <div>
@@ -133,7 +155,7 @@ export default function KalkulasiPage() {
             </div>
           </section>
 
-          <section className="panel" aria-label={t("Visual emisi", "Emission visual")}>
+          <section className="panel" id="grafik" aria-label={t("Visual emisi", "Emission visual")}>
             <div className="panel-head">
               <h2>{view === "flow" ? t("Aliran emisi dari sumber ke produk", "Emission flow from source to product") : t("Sumbangan tiap komponen ke total", "Each component's contribution to the total")}</h2>
               <div className="segmented only-wide" role="group" aria-label={t("Jenis grafik", "Chart type")}>
@@ -148,7 +170,7 @@ export default function KalkulasiPage() {
             <div style={{ marginTop: 12 }}><GroupLegend /></div>
           </section>
 
-          <section className="panel flush" data-ui="true" aria-label={t("Rincian komponen", "Component breakdown")}>
+          <section className="panel flush" id="rincian" data-ui="true" aria-label={t("Rincian komponen", "Component breakdown")}>
             <div className="panel-head">
               <div><h2>{t("Rincian per komponen", "Breakdown by component")}</h2><div className="sub">{t("Buka baris untuk melihat rumus dengan angka sebenarnya", "Open a row to see the formula with the actual numbers")}</div></div>
             </div>
@@ -183,7 +205,7 @@ export default function KalkulasiPage() {
             </div>
           </section>
 
-          <section className="panel" aria-label={t("Alokasi produk", "Product allocation")}>
+          <section className="panel" id="alokasi" aria-label={t("Alokasi produk", "Product allocation")}>
             <div className="panel-head"><div><h2>{t("Alokasi ke produk", "Allocation to products")}</h2><div className="sub">{calc.allocation_method === "economic" ? t("Menurut nilai jual (tonase × harga)", "By economic value (tonnes × price)") : t("Menurut massa produk", "By product mass")}</div></div></div>
             <div className="table-wrap">
               <table className="table cards">
@@ -205,6 +227,9 @@ export default function KalkulasiPage() {
             </div>
             <p className="tiny muted" style={{ marginTop: 10 }}>{t("SEE = (E langsung + E hulu) × porsi ÷ tonase + E listrik × porsi ÷ tonase, dalam t CO₂e per ton produk.", "SEE = (E direct + E upstream) × share ÷ tonnes + E electricity × share ÷ tonnes, in t CO₂e per tonne of product.")}</p>
           </section>
+
+          {calc.cbam && <CbamPanel cbam={calc.cbam} footprint={calc.total_t} />}
+          <CbamDataPanel periodId={period.id} onSaved={() => reload(true)} />
 
           <div className="inline" style={{ justifyContent: "flex-end" }}>
             <Link href="/laporan" className="btn primary">{t("Lanjut ke laporan", "Continue to report")}<IconArrow size={16} /></Link>

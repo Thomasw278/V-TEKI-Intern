@@ -19,7 +19,7 @@ const ways = (t: T): Way[] => [
     doc: (<>
       <div className="rowx"><span className="lbl">No. faktur</span><span>INV/SOL/0921</span></div>
       <div className="rowx"><span className="lbl">Jenis BBM</span><span>Biosolar B40</span></div>
-      <div className="rowx"><L>Volume diserahkan</L><span style={{ flex: 1, borderBottom: "1px dotted #b7c3ba", margin: "0 8px 4px" }} /><V>16.000 L</V></div>
+      <div className="rowx"><L>Volume diserahkan</L><span style={{ flex: 1, borderBottom: "1px dotted #b8bcc2", margin: "0 8px 4px" }} /><V>16.000 L</V></div>
       <div className="rowx"><span className="lbl">Harga satuan</span><span>Rp [HARGA]</span></div>
     </>),
   },
@@ -42,10 +42,10 @@ const ways = (t: T): Way[] => [
     why: [t("Keterangan tepat di bawah angka", "Caption directly below the figure"), t("Angka paling menonjol di blok itu", "The most prominent figure in that block"), t("Satuan diwarisi dari keterangan", "Unit inherited from the caption")],
     doc: (<>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        <div style={{ border: "1px solid #e2e7df", borderRadius: 8, padding: 10 }}>
+        <div style={{ border: "1px solid #dfe3e7", borderRadius: 8, padding: 10 }}>
           <div style={{ fontSize: 20 }}><V>72.000</V></div><L>Volume POME (m³) setahun</L>
         </div>
-        <div style={{ border: "1px solid #e2e7df", borderRadius: 8, padding: 10 }}>
+        <div style={{ border: "1px solid #dfe3e7", borderRadius: 8, padding: 10 }}>
           <div style={{ fontSize: 20, fontWeight: 700 }}>3</div><div className="lbl">Kolam anaerob</div>
         </div>
       </div>
@@ -92,7 +92,7 @@ const ways = (t: T): Way[] => [
       t("“…Oli & Bahan” + “Kimia)” digabung jadi satu nama", "“…Oli & Bahan” + “Kimia)” joined into one name"),
       t("Total 2.761 kg dicocokkan dengan jumlah baris", "The 2,761 kg total is checked against the rows")],
     doc: (<div style={{ position: "relative" }}>
-      <span aria-hidden="true" style={{ position: "absolute", left: "18%", top: "18%", fontSize: 44, fontWeight: 800, color: "#e8ece6", transform: "rotate(-32deg)", letterSpacing: 4, textDecoration: "line-through", textDecorationColor: "#c23b2b" }}>SINTETIS</span>
+      <span aria-hidden="true" style={{ position: "absolute", left: "18%", top: "18%", fontSize: 44, fontWeight: 800, color: "#e6e9ec", transform: "rotate(-32deg)", letterSpacing: 4, textDecoration: "line-through", textDecorationColor: "#c23b2b" }}>SINTETIS</span>
       <div className="rowx" style={{ position: "relative" }}><L>Jenis limbah B3</L><L>Jumlah (kg)</L></div>
       <div className="rowx" style={{ position: "relative" }}><span>Oli bekas</span><V>1.506</V></div>
       <div className="rowx" style={{ position: "relative", alignItems: "center" }}><V>Kemasan bekas B3 (Jerigen/Drum Oli & Bahan Kimia)</V><V>213</V></div>
@@ -120,7 +120,7 @@ export function Ways() {
         <div className="mini" key={w.id}>
           {w.doc}
           <div className="why">
-            <span className="tiny" style={{ color: "#5d6c64" }}>{t("Mengapa angka ini yang dipilih", "Why this figure was chosen")}</span>
+            <span className="tiny" style={{ color: "#5d646c" }}>{t("Mengapa angka ini yang dipilih", "Why this figure was chosen")}</span>
             {w.why.map((y) => <span key={y} className="why-item">{y}</span>)}
           </div>
         </div>

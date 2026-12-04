@@ -9,6 +9,15 @@ from __future__ import annotations
 
 import json
 import re
+from contextvars import ContextVar
+
+# Bahasa permintaan aktif. Dipakai untuk data katalog yang punya terjemahan tersimpan di database
+# (nama/deskripsi jenis dokumen buatan superadmin), yang tidak bisa dicocokkan dengan kamus di bawah.
+LANG: ContextVar[str] = ContextVar("karbonlens_lang", default="id")
+
+
+def is_en() -> bool:
+    return LANG.get() == "en"
 
 # ------------------------------------------------------------------ frasa tetap
 EXACT: dict[str, str] = {
@@ -181,7 +190,122 @@ EXACT: dict[str, str] = {
     "Periode belum terkunci": "The period is not locked",
     "Periode sudah dikunci. Buka revisi untuk mengubah data.": "The period is locked. Open a revision to change data.",
     "Sistem": "System",
+    # kebutuhan dokumen & superadmin
+    "Dokumen pendukung": "Supporting document",
+    "Dikecualikan dari perhitungan oleh superadmin.": "Excluded from the calculation by the superadmin.",
+    "Tidak berlaku untuk perusahaan ini": "Not applicable to this company",
+    "Kategori ini berstatus Tidak berlaku. Ajukan perubahan status bila kegiatan ini ternyata ada.":
+        "This category is marked Not applicable. Request a status change if the activity does exist.",
+    "Superadmin belum memutus permintaan ini. Status kebutuhan bisa berubah setelah diputus.":
+        "The superadmin has not decided on this request yet. The requirement status may change once it is decided.",
+    "Dokumen pendukung: tidak ada pembacaan angka otomatis. Periksa isinya lalu ajukan.":
+        "Supporting document: figures are not read automatically. Check its content, then submit it.",
+    "Hanya superadmin yang bisa melakukan aksi ini": "Only the superadmin can do this",
+    "Superadmin tidak mengakses data operasional perusahaan. Gunakan halaman superadmin.":
+        "The superadmin does not access company operational data. Use the superadmin pages.",
+    "Jenis dokumen tidak ditemukan": "Document type not found", "Perusahaan tidak ditemukan": "Company not found",
+    "Jenis dokumen bawaan hanya bisa diubah status default dan deskripsinya": "Only the default status and description of a built-in document type can be changed",
+    "Status sudah diubah superadmin lain. Muat ulang lalu periksa perbedaannya.": "Another superadmin has already changed these statuses. Reload and review the differences.",
+    "Profil tidak ditemukan": "Profile not found", "Permintaan tidak ditemukan": "Request not found",
+    "Tulis alasan penolakan (minimal 5 karakter)": "Write a reason for rejecting (at least 5 characters)",
+    "Admin tidak ditemukan": "Reviewer not found", "Email sudah dipakai akun lain": "This email is used by another account",
+    "Status kebutuhan tidak dikenal": "Unknown requirement status",
+    "Tidak ada teks yang terbaca dari gambar. Ambil ulang dengan cahaya merata tanpa bayangan, kamera sejajar kertas, dan seluruh halaman masuk bingkai. Untuk scan, pakai minimal 200 dpi.":
+        "No text could be read from the image. Retake it in even light without shadows, with the camera parallel to the page and the whole page in frame. For scans, use at least 200 dpi.",
+    "Angka tidak terbaca karena gambar kurang jelas. Ambil ulang dengan cahaya merata tanpa bayangan, kamera sejajar kertas, dan seluruh halaman masuk bingkai. Untuk scan, pakai minimal 200 dpi.":
+        "The figures could not be read because the image is unclear. Retake it in even light without shadows, with the camera parallel to the page and the whole page in frame. For scans, use at least 200 dpi.",
+    "Tidak ada field yang terbaca untuk kategori ini. Pastikan kategorinya benar (ubah di atas), atau isi field secara manual.":
+        "No fields were read for this category. Check that the category is right (change it above), or fill the fields in manually.",
+    "Gambar kurang jelas: periksa setiap angka dengan teliti. Ambil ulang dengan cahaya merata tanpa bayangan, kamera sejajar kertas, dan seluruh halaman masuk bingkai. Untuk scan, pakai minimal 200 dpi.":
+        "The image is unclear: check every figure carefully. Retake it in even light without shadows, with the camera parallel to the page and the whole page in frame. For scans, use at least 200 dpi.", "Permintaan ini sudah diputus": "This request has already been decided",
+    # pernyataan emisi tertanam
+    "Periode belum dikunci admin peninjau; angka masih bisa berubah.": "The reviewer has not locked the period yet; figures may still change.",
+    "Data berubah setelah kalkulasi terakhir; jalankan kalkulasi ulang.": "Data changed after the latest calculation; run the calculation again.",
+    "Ada faktor emisi yang masih berstatus draf.": "Some emission factors are still drafts.",
+    "Format kode verifikasi tidak dikenal": "Unrecognised verification code format",
+    "Kode verifikasi tidak terdaftar": "This verification code is not registered",
+    # batas CBAM
+    'Pembakaran bahan bakar stasioner (DirEm*)': 'Stationary fuel combustion (DirEm*)',
+    'Listrik yang dikonsumsi (Em_el,cons)': 'Electricity consumed (Em_el,cons)',
+    'Prekursor (EE_InpMat)': 'Precursors (EE_InpMat)',
+    'BBM alat bergerak & kendaraan': 'Mobile machinery & vehicle fuel',
+    'Alat bergerak tidak termasuk batas sistem instalasi CBAM': 'Mobile machinery is outside the CBAM installation boundary',
+    'CH₄ tidak termasuk gas rumah kaca CBAM (hanya CO₂, N₂O pupuk, PFC aluminium)': 'CH₄ is not a CBAM greenhouse gas (only CO₂, N₂O for fertilisers, PFCs for aluminium)',
+    'Emisi lapangan kebun, di luar batas instalasi; N₂O CBAM hanya untuk produksi pupuk': 'Plantation field emissions, outside the installation; CBAM N₂O only covers fertiliser production',
+    'Aplikasi urea di kebun, di luar batas instalasi': 'Urea applied in the plantation, outside the installation',
+    'Emisi lahan/gambut tidak termasuk cakupan CBAM': 'Land/peat emissions are not covered by CBAM',
+    'Pengolahan limbah di luar instalasi tidak termasuk batas CBAM': 'Off-site waste treatment is outside the CBAM boundary',
+    'Transportasi antarlokasi tidak termasuk batas CBAM': 'Transport between sites is outside the CBAM boundary',
+    'Em = AD × EF × OF; AD = FQ × NCV (Eq. 5–6), EF per liter = NCV × EF × ρ, OF = 1': 'Em = AD × EF × OF; AD = FQ × NCV (Eq. 5–6), EF per litre = NCV × EF × ρ, OF = 1',
+    # Reg. (EU) 2025/2083 — prekursor, verifikasi, harga karbon, registrasi
+    'Prekursor — langsung (EE_InpMat,dir)': 'Precursors — direct (EE_InpMat,dir)',
+    'Prekursor — tidak langsung (EE_InpMat,indir)': 'Precursors — indirect (EE_InpMat,indir)',
+    'Σ M_i × SEE_i,dir (Eq. 60) · hanya barang Annex I asal non-EU ETS': 'Σ M_i × SEE_i,dir (Eq. 60) · Annex I goods from non-EU ETS origins only',
+    'BBM alat bergerak, kendaraan & sumber di kebun': 'Mobile machinery, vehicle & plantation fuel',
+    'Alat bergerak dan sumber di luar pabrik (kebun) tidak termasuk batas sistem instalasi CBAM': 'Mobile machinery and sources outside the mill (plantation) are outside the CBAM installation boundary',
+    'Bukan barang Annex I CBAM': 'Not an Annex I CBAM good',
+    'Kode CN kosong atau kurang dari 4 digit': 'CN code empty or shorter than 4 digits',
+    'Kode CN dikecualikan dari Annex I (skrap, ferro-alloy lain, atau 3105 60)': 'CN code excluded from Annex I (scrap, other ferro-alloys, or 3105 60)',
+    'Kode CN / HS': 'CN / HS code',
+    'Anda tidak punya akses ke percakapan ini': 'You do not have access to this conversation',
+    'Anda tidak bisa mengirim pesan di percakapan ini': 'You cannot send messages in this conversation',
+    'Pesan kosong': 'Empty message',
+    'Lampiran tidak valid atau sudah terkirim': 'Invalid attachment, or it was already sent',
+    'Maksimal 5 lampiran per pesan': 'At most 5 attachments per message',
+    'Lampiran tidak ditemukan': 'Attachment not found',
+    'Anda tidak punya akses ke lampiran ini': 'You do not have access to this attachment',
+    'Lampiran yang sudah terkirim tidak bisa dihapus': 'A sent attachment cannot be deleted',
+    'Hanya akun perusahaan yang bisa menjadikan lampiran dokumen periode': 'Only the company account can turn an attachment into a period document',
+    'Kirim pesannya dulu': 'Send the message first',
+    'Dokumen tidak ditemukan di perusahaan ini': 'Document not found in this company',
+    'Periode tidak ditemukan di perusahaan ini': 'Period not found in this company',
+    'Faktor listrik masih nilai awal': 'Electricity factor is still the starting value',
+    'Faktor listrik resmi': 'Official electricity factor',
+    'Faktor listrik sudah diganti nilai resmi.': 'The electricity factor has been replaced with an official value.',
+    'Masih nilai awal 0,87 t CO2/MWh. Admin menggantinya di halaman Faktor emisi.': 'Still the starting value 0.87 t CO2/MWh. The reviewer replaces it on the Emission factors page.',
+    'Angka hasil foto atau scan bisa salah baca walau keyakinannya tinggi. Cocokkan dengan gambar sumber lalu konfirmasi.': 'Values read from a photo or scan can be wrong even with high confidence. Compare with the source image, then confirm.',
+    'Mark-up nilai bawaan prekursor (0,10 = 10%)': 'Precursor default value mark-up (0.10 = 10%)',
+    'Faktor bawaan katalog tidak bisa dihapus; ubah nilainya saja': 'Catalogue factors cannot be deleted; change the value instead',
+    'Listrik dihitung sebagai emisi tidak langsung (E_el × EF_el), bukan prekursor': 'Electricity is counted as indirect emissions (E_el × EF_el), not as a precursor',
+    'Kode CN kosong: belum bisa dipastikan termasuk Annex I. Dihitung konservatif dengan SEE pemasok.': 'CN code empty: Annex I status unknown. Counted conservatively with the supplier SEE.',
+    'Negara asal kosong: dianggap di luar EU ETS (konservatif)': 'Country of origin empty: treated as outside the EU ETS (conservative)',
+    'SEE pemasok tidak dipisah langsung/tidak langsung; seluruhnya dicatat sebagai langsung': 'Supplier SEE is not split direct/indirect; all of it is recorded as direct',
+    'Nilai bawaan sektor ini belum diisi di halaman Faktor emisi': 'The default value for this sector is not filled in on the Emission factors page',
+    'Tanpa SEE pemasok dan tanpa kode CN: dihitung nol sampai salah satunya diisi': 'No supplier SEE and no CN code: counted as zero until one is filled in',
+    'Material tanpa kode CN dan tanpa SEE pemasok masih dihitung nol.': 'Materials without a CN code and without a supplier SEE are still counted as zero.',
+    'Ada prekursor Annex I tanpa SEE pemasok yang nilai bawaannya belum diisi, sehingga masih dihitung nol. Isi nilai bawaan sektor dan mark-up di halaman Faktor emisi.': 'Some Annex I precursors without a supplier SEE have no default value yet, so they are counted as zero. Fill in the sector default and mark-up on the Emission factors page.',
+    'Nilai bawaan prekursor belum diisi': 'Precursor default value not filled in',
+    'Harga karbon belum dinyatakan': 'Carbon price not stated',
+    'Data harga karbon belum lengkap': 'Carbon price data incomplete',
+    'Data verifikasi belum lengkap': 'Verification data incomplete',
+    'Emisi tertanam belum diverifikasi': 'Embedded emissions not verified yet',
+    'Data registrasi operator belum lengkap': 'Operator registration data incomplete',
+    'Identitas operator': 'Operator identity',
+    'Koordinat instalasi': 'Installation coordinates',
+    'Prekursor terklasifikasi': 'Precursors classified',
+    'Harga karbon dinyatakan': 'Carbon price stated',
+    'Diverifikasi verifikator terakreditasi': 'Verified by an accredited verifier',
+    'Kalkulasi terbaru memuat batas CBAM': 'Latest calculation includes the CBAM boundary',
+    'Siap diekspor.': 'Ready to export.',
+    'Jalankan kalkulasi ulang setelah perubahan data.': 'Run the calculation again after the data change.',
+    'Belum diverifikasi.': 'Not verified yet.',
+    'Belum dinyatakan.': 'Not stated yet.',
+    'Dinyatakan tidak ada (nol).': 'Stated as none (zero).',
+    'Tidak ada material prekursor.': 'No precursor materials.',
+    'Lengkapi NIB, alamat, dan kegiatan ekonomi utama di Pengaturan → Profil.': 'Fill in the business ID, address and main economic activity under Settings → Profile.',
+    'NIB, alamat, dan kegiatan ekonomi utama terisi.': 'Business ID, address and main economic activity are filled in.',
+    'Isi lintang & bujur (6 desimal) untuk setiap fasilitas pabrik di Pengaturan → Fasilitas.': 'Enter latitude & longitude (6 decimals) for every mill under Settings → Facilities.',
+    'Harga karbon belum dinyatakan untuk periode ini.': 'The carbon price has not been stated for this period.',
+    'Tidak ada harga karbon yang dibayar efektif di negara ketiga untuk emisi ini (dinyatakan nol).': 'No carbon price was effectively paid in a third country for these emissions (stated as zero).',
+    'Harga karbon dibayar efektif setelah dikurangi rabat/kompensasi (Pasal 9(1)).': 'Carbon price effectively paid, net of rebates/compensation (Art. 9(1)).',
+    'Kalkulasi ini dibuat sebelum batas CBAM tersedia. Jalankan kalkulasi ulang lalu ekspor lagi.': 'This calculation predates the CBAM boundary. Run the calculation again, then export.',
+    'Tambahkan minimal satu baris harga karbon, atau pilih status lain': 'Add at least one carbon price row, or choose another status',
+    'Emisi yang dikenai harga karbon melebihi emisi tertanam batas CBAM; periksa kembali angkanya': 'Emissions covered by the carbon price exceed the CBAM-boundary embedded emissions; check the figures',
+    'Kode CN material': 'Material CN code',
 }
+
+STATUS_EN = {"Wajib": "Required", "Opsional": "Optional", "Tidak berlaku": "Not applicable"}
+_ST = "(Wajib|Opsional|Tidak berlaku)"
 
 # ------------------------------------------------------------------ pola dengan angka/nama
 # Elemen ketiga (opsional) membatasi pola ke kunci JSON tertentu supaya nama milik pengguna
@@ -264,6 +388,40 @@ _P: list[tuple] = [
     (r"Set GWP tidak dikenal: (.+)", r"Unknown GWP set: \1"),
     (r"Metode alokasi tidak dikenal: (.+)", r"Unknown allocation method: \1"),
     (r"Faktor emisi '(.+)' belum tersedia", r"Emission factor '\1' is not available"),
+    # kebutuhan dokumen & superadmin
+    (r"(.+) tidak berlaku", lambda m: f"{translate(m[1])} does not apply", TITLE),
+    (r"(.*) Kategori ini tidak dihitung dan dicantumkan di laporan\.",
+     lambda m: f"{translate(m[1])} This category is not calculated and is listed in the report."),
+    (r"(\d+) dokumen (.+) tidak dihitung", lambda m: f"{m[1]} {translate(m[2])} documents are not counted", TITLE),
+    (r"Permintaan pengecualian (.+) belum diputus", lambda m: f"Exception request for {translate(m[1])} is undecided", TITLE),
+    (r"(.+) tidak boleh berstatus Tidak berlaku karena menjadi pembagi SEE",
+     lambda m: f"{translate(m[1])} cannot be Not applicable because it is the SEE denominator"),
+    (r"Perubahan status (.+) memengaruhi Scope 1/2 dan wajib disertai alasan minimal (\d+) karakter",
+     lambda m: f"Changing the status of {translate(m[1])} affects Scope 1/2 and needs a reason of at least {m[2]} characters"),
+    (rf"(.+) sudah berstatus {_ST}", lambda m: f"{translate(m[1])} is already {STATUS_EN[m[2]]}"),
+    (r"Permintaan untuk (.+) masih menunggu keputusan superadmin",
+     lambda m: f"The request for {translate(m[1])} is still waiting for the superadmin"),
+    (r"Profil ini mengubah kategori Scope 1/2; isi alasan minimal (\d+) karakter",
+     r"This profile changes Scope 1/2 categories; enter a reason of at least \1 characters"),
+    (r"Perusahaan tidak ditemukan: (.+)", r"Companies not found: \1"),
+    (r"Jenis dokumen tidak dikenal: (.+)", r"Unknown document type: \1"),
+    (r"Kode jenis dokumen (\S+) sudah dipakai", r"Document type code \1 is already used"),
+    (r"Profil (.+) sudah ada", r"Profile \1 already exists"),
+    (rf"Status (.+): {_ST} → {_ST}", lambda m: f"Status of {translate(m[1])}: {STATUS_EN[m[2]]} → {STATUS_EN[m[3]]}", SUMMARY),
+    (rf"Mengajukan pengecualian (.+): {_ST}", lambda m: f"Requested an exception for {translate(m[1])}: {STATUS_EN[m[2]]}", SUMMARY),
+    (rf"(Menyetujui|Menolak) pengecualian (.+): {_ST}",
+     lambda m: f"{'Approved' if m[1] == 'Menyetujui' else 'Rejected'} the exception for {translate(m[2])}: {STATUS_EN[m[3]]}", SUMMARY),
+    (rf"Menambah jenis dokumen pendukung (.+) \({_ST}\)", lambda m: f"Added supporting document type {m[1]} ({STATUS_EN[m[2]]})", SUMMARY),
+    (r"Mengubah jenis dokumen (.+)", lambda m: f"Changed document type {translate(m[1])}", SUMMARY),
+    (r"Membuat profil kebutuhan (.+)", r"Created requirement profile \1", SUMMARY),
+    (r"Mengubah profil kebutuhan (.+)", r"Changed requirement profile \1", SUMMARY),
+    (r"Menerapkan profil (.+) \((\d+) perubahan\)", r"Applied profile \1 (\2 changes)", SUMMARY),
+    (r"Membuat admin peninjau (.+)", r"Created reviewer \1", SUMMARY),
+    (r"(Mengaktifkan|Menonaktifkan) admin peninjau (.+)",
+     lambda m: f"{'Activated' if m[1] == 'Mengaktifkan' else 'Deactivated'} reviewer {m[2]}", SUMMARY),
+    (r"Mengubah akun admin peninjau (.+)", r"Changed reviewer account \1", SUMMARY),
+    (r"Menugaskan (.+) meninjau (.+)", r"Assigned \1 to review \2", SUMMARY),
+    (r"Mencabut tugas (.+) meninjau (.+)", r"Unassigned \1 from \2", SUMMARY),
     # jejak audit
     (r"(.+) masuk", r"\1 signed in", SUMMARY),
     (r"Mengunggah (.+)", r"Uploaded \1", SUMMARY),
@@ -273,6 +431,7 @@ _P: list[tuple] = [
     (r"Mengembalikan (.+)", r"Returned \1", SUMMARY),
     (r"Menghapus (.+)", r"Deleted \1", SUMMARY),
     (r"Mengunci periode (\d+) \((v\d+)\)", r"Locked period \1 (\2)", SUMMARY),
+    (r"Menerbitkan pernyataan (.+)", r"Issued statement \1", SUMMARY),
     (r"Membuka revisi (v\d+) periode (\d+)", r"Opened revision \1 of period \2", SUMMARY),
     (r"Membuka periode (\d+)", r"Opened period \1", SUMMARY),
     (r"Kalkulasi (v\d+) \((AR\d), alokasi ekonomi\) total (.+)", r"Calculation \1 (\2, economic allocation) total \3", SUMMARY),
@@ -289,11 +448,36 @@ _P: list[tuple] = [
     (r"Profil & parameter perusahaan diperbarui", "Company profile & parameters updated"),
     (r"Kata sandi akun diganti", "Account password changed"),
     (r"Perusahaan (.+) terdaftar", r"Company \1 registered", SUMMARY),
+    (r"(\d+) material tanpa kode CN", r"\1 materials without a CN code", TITLE),
+    (r"(\d+) prekursor hanya punya SEE total", r"\1 precursors only have a total SEE", TITLE),
+    (r"(\d+) material tanpa SEE pemasok dan kode CN", r"\1 materials without a supplier SEE or CN code", TITLE),
+    (r"Material: (.+)", r"Material: \1"),
+    (r"Berasal dari ([A-Z]{2}) \(EU ETS atau terhubung penuh\): .+",
+     r"Originates in \1 (EU ETS or fully linked): already covered by the EU ETS and not counted again (Annex IV point 3, recital 18)"),
+    (r"Kode CN (\d+) kurang lengkap; .+", r"CN code \1 is incomplete; enter 8 digits to confirm Annex I status"),
+    (r"Tanah liat kaolin yang tidak dikalsinasi .+", "Non-calcined kaolinic clay is excluded from Annex I (Reg. 2025/2083 Art. 1 point 28). Write 'calcined' in the material name if it is calcined."),
+    (r"Belum diisi: (.+)\. Data ini diminta .+", r"Missing: \1. Requested when the operator registers in the CBAM registry (Art. 10(2))."),
+    (r"Data CBAM periode (\d+) diperbarui .+", r"CBAM data for period \1 updated", SUMMARY),
+    (r"(\d+) pabrik dengan koordinat 6 desimal\.", r"\1 mill(s) with 6-decimal coordinates."),
+    (r"(.+): lampiran harus gambar \(PNG, JPG, WEBP\) atau PDF", r"\1: attachments must be images (PNG, JPG, WEBP) or PDF"),
+    (r"Lampiran ini sudah menjadi dokumen #(\d+)", r"This attachment is already document #\1"),
+    (r"Terlalu banyak percobaan login\. Coba lagi dalam (\d+) menit\.", r"Too many login attempts. Try again in \1 minutes."),
+    (r"(.+) dari foto/scan belum dicek", lambda m: f"{translate(m[1])} from a photo/scan not checked yet", TITLE),
+    (r"Tagihan listrik (.+) tidak lazim", r"Unusual electricity bill \1", TITLE),
+    (r"(\d+) angka dari foto/scan belum dikonfirmasi\..+", r"\1 values from a photo/scan are not confirmed. Check each against the source image, then submit again."),
+    (r"Nilai bawaan negara ([A-Z]{2}) belum ada; memakai nilai bawaan sektor",
+     r"No default value for \1 yet; using the sector default"),
+    (r"Negara '(.+)' tidak dikenali; .+", r"Country '\1' not recognised; enter a 2-letter ISO code (e.g. CN, IN)"),
+    (r"Prekursor dari ([A-Z]{2}) \(EU ETS\) tidak dihitung, jadi tidak perlu nilai bawaan",
+     r"Precursors from \1 (EU ETS) are not counted, so no default value is needed"),
+    (r"Faktor emisi 'grid_ef' belum tersedia untuk listrik yang dikonsumsi", "Emission factor 'grid_ef' is missing for electricity consumed"),
+    (r"(\d+) dihitung, (\d+) dikeluarkan\.", r"\1 counted, \2 excluded."),
+    (r"EUR ([\d.,]+) dibayar\.", r"EUR \1 paid."),
 ]
 PATTERNS = [(re.compile(rf"^{t[0]}$", re.S), t[1], t[2] if len(t) > 2 else None) for t in _P]
 
 # Kunci JSON yang nilainya boleh diterjemahkan (nilai milik pengguna tidak pernah cocok persis dengan kamus)
-KEYS = {"detail", "message", "title", "name", "note", "label", "hint", "description", "scope", "error", "summary",
+KEYS = {"detail", "message", "title", "name", "note", "label", "hint", "description", "scope", "error", "summary", "reason",
         "metric", "formula", "factor", "activity", "notes", "fields", "warnings", "defaults_used", "user"}
 
 
@@ -355,6 +539,7 @@ class LanguageMiddleware:
         lang = headers.get(b"accept-language", b"").decode("latin-1").strip().lower()
         if not lang.startswith("en"):
             return await self.app(scope, receive, send)
+        LANG.set("en")
 
         start: dict | None = None
         chunks: list[bytes] = []

@@ -58,14 +58,49 @@ def _txt(fields: dict, key: str) -> str:
     return "" if v is None else str(v)
 
 
+def _given(fields: dict, key: str) -> bool:
+    """Field angka benar-benar diisi (0 yang ditulis berbeda dengan kosong)."""
+    v = fields.get(key)
+    return v is not None and not (isinstance(v, str) and not v.strip())
+
+
+def fmt_see(see_dir: Decimal | None, see_indir: Decimal | None, see: Decimal) -> str:
+    if see_dir is not None or see_indir is not None:
+        return f"langsung {d(see_dir)} · tidak langsung {d(see_indir)}"
+    return str(see) if see > 0 else "-"
+
+
+# kata pada kolom "penggunaan" BBM yang menandai alat bergerak (di luar batas instalasi CBAM)
+MOBILE_WORDS = ("kendaraan", "truk", "truck", "mobil", "motor", "alat berat", "excavator", "loader", "traktor", "angkut", "dump",
+                "transport", "armada", "pick up", "pickup", "forklift", "dozer", "grader", "kapal", "speedboat", "perahu",
+                "tongkang", "bus")
+# sumber stasioner di kebun (genset kantor afdeling, pompa kebun) juga di luar instalasi pabrik
+FIELD_WORDS = re.compile(r"\b(?:kebun|afdeling|estate|divisi\s*kebun|emplasemen\s*kebun)\b", re.I)
+MILL_WORDS = re.compile(r"\b(?:pabrik|pks|mill|boiler|kernel|press|sterilizer|klarifikasi)\b", re.I)
+
+
+def outside_installation(usage: str) -> bool:
+    """BBM di luar batas instalasi CBAM (pabrik): alat bergerak, atau sumber yang berada di kebun.
+    Penggunaan kosong dianggap di dalam pabrik (konservatif: emisinya ikut dihitung)."""
+    u = (usage or "").lower()
+    if any(k in u for k in MOBILE_WORDS):
+        return True
+    return bool(FIELD_WORDS.search(u)) and not MILL_WORDS.search(u)
+
+
 def build_activity(
     docs: list[DocInput],
     products: list[ProductSpec],
     factors: dict[str, Decimal],
+    excluded: dict[str, str] | None = None,
 ) -> ActivityData:
-    """Hanya dokumen berstatus tervalidasi/disetujui yang dihitung."""
-    act = ActivityData()
-    counted = [x for x in docs if x.status in COUNTED_STATUSES and x.type_code]
+    """Hanya dokumen berstatus tervalidasi/disetujui yang dihitung.
+
+    `excluded` = kategori berstatus "Tidak berlaku" untuk perusahaan ini ({kode: alasan}). Dokumennya
+    tidak dihitung dan nilai bawaan tidak dipakai, karena kegiatannya memang tidak ada.
+    """
+    act = ActivityData(excluded=dict(excluded or {}))
+    counted = [x for x in docs if x.status in COUNTED_STATUSES and x.type_code and x.type_code not in act.excluded]
     by_type: dict[str, list[DocInput]] = {}
     for x in counted:
         by_type.setdefault(x.type_code, []).append(x)
@@ -84,8 +119,9 @@ def build_activity(
         vol = _num(it, "volume_l")
         if vol > 0:
             ft = _txt(it, "fuel_type") or "solar"
-            act.fuels.append(FuelEntry(ft, vol))
-            trace("bbm", f"Volume {ft}", vol, "L", x, i)
+            mobile = outside_installation(_txt(it, "usage"))
+            act.fuels.append(FuelEntry(ft, vol, mobile))
+            trace("bbm", f"Volume {ft}", vol, "L", x, i, "di luar batas instalasi CBAM" if mobile else "")
 
     # Listrik
     for x, i, it in rows("listrik"):
@@ -144,9 +180,11 @@ def build_activity(
     act.products = [ProductInput(p.code.upper(), p.name, tonnes[p.code.upper()], d(p.price)) for p in products]
     act.ffb_processed_t = ffb
 
-    # POME
+    # POME (tidak berlaku → tidak ada nilai bawaan; data tidak tersedia → nilai bawaan literatur)
     pome_rows = list(rows("pome"))
-    if pome_rows:
+    if "pome" in act.excluded:
+        pass
+    elif pome_rows:
         vol_total = cod_weighted = captured_t = D0
         doc_dcod = {}
         for x, i, it in pome_rows:
@@ -184,7 +222,7 @@ def build_activity(
         vol = _num(it, "volume_l")
         if vol > 0:
             ft = _txt(it, "fuel_type") or "solar"
-            act.fuels.append(FuelEntry(ft, vol))
+            act.fuels.append(FuelEntry(ft, vol, True))  # BBM angkutan selalu alat bergerak
             mode_desc = _txt(it, "mode")
             trace("transport", f"Volume {ft}" if not mode_desc else f"Volume {ft} ({mode_desc})", vol, "L", x, i)
         else:
@@ -200,13 +238,20 @@ def build_activity(
             act.wastes.append(WasteEntry(m, _txt(it, "treatment")))
             trace("b3", _txt(it, "waste_type") or "Limbah", m, "t", x, i, _txt(it, "treatment"))
 
-    # Material prekursor
+    # Material prekursor. SEE pemasok boleh total saja, atau dipisah langsung/tidak langsung (Eq. 57–58).
     for x, i, it in rows("material"):
         q = _num(it, "quantity_t")
         if q > 0:
             name = _txt(it, "material_name") or "material"
-            act.materials.append(MaterialEntry(name, q, _num(it, "see_supplier")))
-            trace("material", name, q, "t", x, i, f"SEE {_txt(it, 'see_supplier') or '-'}")
+            see_dir = _num(it, "see_supplier_dir") if _given(it, "see_supplier_dir") else None
+            see_indir = _num(it, "see_supplier_indir") if _given(it, "see_supplier_indir") else None
+            see = _num(it, "see_supplier")
+            if see_dir is not None or see_indir is not None:
+                see = d(see_dir) + d(see_indir)  # rincian pemasok lebih andal; jejak karbon produk memakai totalnya
+            cn = _txt(it, "cn_code")
+            act.materials.append(MaterialEntry(name, q, see, cn, _txt(it, "country"), see_dir, see_indir))
+            note = f"SEE {fmt_see(see_dir, see_indir, see)}" + (f" · CN {cn}" if cn else "")
+            trace("material", name, q, "t", x, i, note)
 
     # Air (bukti pendukung, tidak masuk emisi)
     for x, i, it in rows("air"):

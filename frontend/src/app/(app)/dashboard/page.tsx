@@ -1,35 +1,38 @@
 "use client";
 
 import Link from "next/link";
-import { ContributionBars, EmissionFlow, GroupLegend } from "@/components/charts";
-import { Contours } from "@/components/Contours";
-import { IconArrow, IconCalc, IconInbox, IconUpload } from "@/components/Icons";
-import { Badge, CountUp, Empty, ErrorBox, Loading, PageHead, useLoad } from "@/components/ui";
+import { useState } from "react";
+import { IconArrow, IconCalc, IconCheck, IconChevronRight, IconInbox, IconRefresh, IconUpload, IconWarn } from "@/components/Icons";
+import { Button, CountUp, Empty, ErrorBox, Loading, useLoad, useToast } from "@/components/ui";
+import { ExcludedNote } from "@/components/requirements";
+import { InsightList, TrendChart } from "@/components/Insights";
 import { api } from "@/lib/api";
 import { initials, num, when } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
-import type { Dashboard, Issue, ReqState } from "@/lib/types";
+import { useSummary } from "@/lib/summary";
+import type { Dashboard, Issue } from "@/lib/types";
 
 function issueHref(i: Issue): string {
   if (i.ref_type === "document" && i.ref_id) return `/dokumen/${i.ref_id}`;
   if (i.ref_type === "factor") return "/faktor";
+  if (i.ref_type === "cbam") return "/kalkulasi#cbam";
+  if (i.ref_type === "profile") return "/pengaturan";
   if (["PENDING_REVIEW", "DOC_REJECTED", "WAITING_APPROVAL"].includes(i.code)) return "/validasi";
   return "/dokumen";
 }
 
 export default function DashboardPage() {
   const t = useT();
-  const { user, period, company, isAdmin, epoch } = useSession();
+  const { period, company, isAdmin, epoch } = useSession();
+  const { refreshSummary } = useSummary();
+  const toast = useToast();
+  const [recalc, setRecalc] = useState(false);
+  const [tab, setTab] = useState<"src" | "cbam">("src");
   const { data, error, loading, reload } = useLoad(
     () => (period ? api<Dashboard>(`/api/periods/${period.id}/dashboard`) : Promise.resolve(null)),
     [period?.id, epoch],
   );
-
-  const STATE: Record<ReqState, string> = {
-    complete: t("Lengkap", "Complete"), partial: t("Sebagian", "Partial"), in_review: t("Dalam proses", "In progress"),
-    default: t("Nilai bawaan", "Default value"), missing: t("Belum ada", "Missing"),
-  };
 
   if (!period) return <Empty title={t("Belum ada periode pelaporan", "No reporting period yet")}>{t("Buka periode baru di menu Perusahaan & akun.", "Open a new period under Company & account.")}</Empty>;
   if (loading && !data) return <Loading />;
@@ -75,151 +78,298 @@ export default function DashboardPage() {
             ? { text: t("Hasil siap ditinjau admin sebelum periode dikunci.", "Results are ready for the reviewer before the period is locked."), href: "/laporan", cta: t("Lihat status tinjauan", "View review status") }
             : { text: t(`Periode ${data.period.year} sudah dikunci.`, `Period ${data.period.year} is locked.`), href: "/laporan", cta: t("Unduh laporan", "Download report") };
 
+  const canCalc = data.period.status !== "locked";
+  const recalculate = async () => {
+    setRecalc(true);
+    try {
+      const c = await api<{ version: number }>(`/api/periods/${data.period.id}/calculate`, { body: {} });
+      toast(t(`Kalkulasi v${c.version} selesai`, `Calculation v${c.version} finished`));
+      await reload(true);
+      refreshSummary();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setRecalc(false);
+    }
+  };
+  const setup = data.setup;
+  const onboarding = !isAdmin && setup && !(setup.documents && setup.submitted && setup.calculated);
+  const firstSteps = setup ? [
+    { done: setup.profile, title: t("Lengkapi profil perusahaan", "Complete the company profile"), sub: t("NPWP/NIB, alamat, dan minimal satu fasilitas", "Tax ID, address and at least one facility"), href: "/pengaturan", cta: t("Buka profil", "Open profile") },
+    { done: setup.documents, title: t("Unggah dokumen pertama", "Upload the first documents"), sub: t("Tagihan listrik, faktur BBM, rekap produksi, dan lainnya", "Electricity bills, fuel invoices, production summaries and more"), href: "/dokumen#unggah", cta: t("Unggah", "Upload") },
+    { done: setup.submitted, title: t("Periksa angka lalu ajukan", "Check the figures, then submit"), sub: t("Bandingkan hasil baca dengan dokumen aslinya", "Compare what was read with the original"), href: "/validasi", cta: t("Periksa", "Check") },
+    { done: setup.calculated, title: t("Jalankan kalkulasi", "Run the calculation"), sub: t("Emisi per produk dihitung dari dokumen yang diajukan", "Emissions per product from submitted documents"), href: "/kalkulasi", cta: t("Hitung", "Calculate") },
+  ] : [];
+
+  const lines = calc ? [...calc.lines].filter((l) => l.value_t > 0.0005).sort((a, b) => b.value_t - a.value_t) : [];
+  const maxLine = lines[0]?.value_t || 1;
+  const cbam = calc?.cbam ?? null;
+  const doneSteps = steps.filter((s) => s.state === "done").length;
+  const outside = (cbam?.outside ?? []).filter((o) => o.value_t >= 0.5).sort((a, b) => b.value_t - a.value_t);
+  const products = (calc?.allocations ?? []).slice(0, 2);
+  const docsLine = [
+    t(`${data.documents_total} dokumen`, `${data.documents_total} documents`),
+    isAdmin ? t(`${submitted} menunggu Anda`, `${submitted} awaiting you`) : t(`${toCheck + returned} perlu diperiksa`, `${toCheck + returned} to check`),
+    t(`${reqDone} dari ${reqRequired.length} kategori wajib terpenuhi`, `${reqDone} of ${reqRequired.length} required categories covered`),
+  ].join(" · ");
+
   return (
     <>
-      <PageHead
-        eyebrow={isAdmin ? <><Badge tone="info">{t("Mode peninjau", "Reviewer mode")}</Badge>{company?.name}</> : undefined}
-        title={t(`Ringkasan periode ${data.period.year}`, `Period ${data.period.year} overview`)}
-        description={isAdmin
-          ? t("Anda melihat data perusahaan ini sebagai admin peninjau.", "You are viewing this company's data as its reviewer.")
-          : <>{t("Selamat datang", "Welcome")}, {user?.name.split(" ")[0]}. {calc ? t(`Hasil dari kalkulasi versi ${calc.version}, ${when(calc.created_at)}.`, `Results from calculation version ${calc.version}, ${when(calc.created_at)}.`) : t("Belum ada kalkulasi untuk periode ini.", "No calculation for this period yet.")}</>}>
-        {isAdmin ? (
-          <Link href="/validasi" className="btn primary"><IconInbox size={16} />{t("Tinjau pengajuan", "Review submissions")}</Link>
-        ) : (
-          <>
-            <Link href="/dokumen#unggah" className="btn secondary"><IconUpload size={16} />{t("Unggah dokumen", "Upload documents")}</Link>
-            <Link href="/kalkulasi" className="btn primary"><IconCalc size={16} />{t("Kalkulasi", "Calculate")}</Link>
-          </>
-        )}
-      </PageHead>
-
-      <section className="overview page-enter box-3d-contrast" data-ui="true" aria-label={t("Hasil periode", "Period results")}>
-        <Contours className="contours" rings={7} />
-        <div>
-          <div className="ov-label">{t("Total emisi tertanam", "Total embedded emissions")} · {company?.name}</div>
-          {calc ? (
-            <>
-              <div className="ov-big"><CountUp value={calc.total_t} /></div>
-              <div className="ov-unit">{t(`t CO₂e selama ${data.period.year}`, `t CO₂e during ${data.period.year}`)}</div>
-              <div className="split-bar" aria-hidden="true">
-                <span style={{ width: `${share(calc.direct_t)}%`, background: "var(--c-direct)" }} />
-                <span style={{ width: `${share(calc.indirect_t)}%`, background: "var(--c-indirect)" }} />
-                <span style={{ width: `${share(calc.upstream_t)}%`, background: "var(--c-upstream)" }} />
-              </div>
-              <div className="split-legend">
-                <span><i style={{ background: "var(--c-direct)" }} />{t("Langsung", "Direct")} {num(share(calc.direct_t), 1)}%</span>
-                <span><i style={{ background: "var(--c-indirect)" }} />{t("Listrik dibeli", "Purchased electricity")} {num(share(calc.indirect_t), 1)}%</span>
-                <span><i style={{ background: "var(--c-upstream)" }} />{t("Hulu", "Upstream")} {num(share(calc.upstream_t), 1)}%</span>
-              </div>
-            </>
+      <header className="dx-head">
+        <div className="dx-titles">
+          <h1>{t("Ringkasan", "Overview")}</h1>
+          <p>
+            <span>{company?.name}</span>
+            <span aria-hidden="true">·</span>
+            <span>{t(`Periode ${data.period.year}`, `Period ${data.period.year}`)}</span>
+            <span aria-hidden="true">·</span>
+            <span>{calc ? t(`Kalkulasi v${calc.version}, ${when(calc.created_at)}`, `Calculation v${calc.version}, ${when(calc.created_at)}`) : t("Belum ada kalkulasi", "No calculation yet")}</span>
+            {isAdmin && <span className="dx-pill info">{t("Mode peninjau", "Reviewer mode")}</span>}
+            {locked ? <span className="dx-pill ok">{t("Dikunci", "Locked")}</span>
+              : calc?.has_draft_factors && <Link href="/faktor" className="dx-pill warn">{t("Hasil draf", "Draft result")}</Link>}
+          </p>
+        </div>
+        <div className="dx-actions">
+          {isAdmin ? (
+            <Link href="/validasi" className="btn primary"><IconInbox size={16} />{t("Tinjau pengajuan", "Review submissions")}</Link>
           ) : (
             <>
-              <div className="ov-big" style={{ color: "var(--band-muted)" }}>—</div>
-              <div className="ov-unit">{t("Ajukan dokumen lalu jalankan kalkulasi untuk melihat total.", "Submit documents, then run a calculation to see the total.")}</div>
+              <Link href="/dokumen#unggah" className="btn secondary"><IconUpload size={16} />{t("Unggah dokumen", "Upload documents")}</Link>
+              <Link href="/kalkulasi" className="btn primary"><IconCalc size={16} />{t("Kalkulasi", "Calculate")}</Link>
             </>
           )}
         </div>
-        <div>
-          <div className="ov-label" style={{ marginBottom: 10 }}>{t("Emisi tertanam spesifik (SEE) per produk", "Specific embedded emissions (SEE) per product")}</div>
-          {calc?.allocations.length ? calc.allocations.map((a) => (
-            <div key={a.code} className="prod-row">
-              <span className="code">{a.code}<span>{a.name}</span></span>
-              <span className="see"><CountUp value={a.see_total} digits={3} /></span>
-              <span className="meta">{t(`${num(a.tonnes)} t diproduksi · porsi ${num(a.share * 100, 1)}% · t CO₂e per ton`, `${num(a.tonnes)} t produced · share ${num(a.share * 100, 1)}% · t CO₂e per tonne`)}</span>
+      </header>
+
+      <ExcludedNote items={data.requirements.filter((r) => r.excluded).map((r) => ({
+        code: r.code, name: r.name, reason: r.status_reason, set_by: r.status_set_by, set_at: r.status_set_at, source: r.status_source,
+      }))} />
+
+      {onboarding && (
+        <section className="panel onboarding" aria-label={t("Langkah awal", "Getting started")}>
+          <div className="panel-head">
+            <div><h2>{t("Langkah awal", "Getting started")}</h2><div className="sub">{t(`${firstSteps.filter((x) => x.done).length} dari 4 selesai`, `${firstSteps.filter((x) => x.done).length} of 4 done`)}</div></div>
+          </div>
+          <ol className="first-steps">
+            {firstSteps.map((x, i) => {
+              const current = i === firstSteps.findIndex((y) => !y.done);
+              return (
+                <li key={x.title} className={x.done ? "done" : current ? "current" : ""}>
+                  <span className="n" aria-hidden="true">{x.done ? <IconCheck size={14} /> : i + 1}</span>
+                  <span className="body"><b>{x.title}</b><span>{x.sub}</span></span>
+                  {!x.done && <Link href={x.href} className={`btn sm ${current ? "primary" : "ghost"}`}>{x.cta}<IconArrow size={14} /></Link>}
+                  <span className="sr-only">{x.done ? t("selesai", "done") : t("belum", "to do")}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+
+      {calc?.stale && (
+        <div className="dx-alert" role="alert">
+          <IconWarn size={16} aria-hidden="true" />
+          <span className="grow">{t(`Data berubah ${when(calc.stale_since ?? null)}. Angka di bawah berasal dari kalkulasi sebelumnya.`,
+            `Data changed ${when(calc.stale_since ?? null)}. The figures below come from the previous calculation.`)}</span>
+          {canCalc && <Button size="sm" loading={recalc} onClick={recalculate}><IconRefresh size={14} />{t("Hitung ulang", "Recalculate")}</Button>}
+        </div>
+      )}
+
+      {/* ---------- metrik utama: empat kartu setara ---------- */}
+      <section className="dx-kpis" aria-label={t("Hasil periode", "Period results")}>
+        <article className="dx-card dx-kpi">
+          <p className="l">{t("Total emisi tertanam", "Total embedded emissions")}</p>
+          <p className={`v ${calc?.stale ? "stale" : ""}`}>{calc ? <CountUp value={calc.total_t} /> : "—"}<span className="u">t CO₂e</span></p>
+          <div className="f">
+            {calc ? (
+              <>
+                <span className="dx-seg" aria-hidden="true">
+                  <i className="direct" style={{ width: `${share(calc.direct_t)}%` }} />
+                  <i className="indirect" style={{ width: `${share(calc.indirect_t)}%` }} />
+                  <i className="upstream" style={{ width: `${share(calc.upstream_t)}%` }} />
+                </span>
+                {t(`${num(share(calc.direct_t), 1)}% emisi langsung`, `${num(share(calc.direct_t), 1)}% direct emissions`)}
+              </>
+            ) : t("Muncul setelah kalkulasi", "Shown after a calculation")}
+          </div>
+        </article>
+        {(products.length ? products : [null, null]).map((a, i) => (
+          <article key={a?.code ?? i} className="dx-card dx-kpi">
+            <p className="l">{a ? t(`SEE ${a.code}`, `SEE ${a.code}`) : t("SEE produk", "Product SEE")}</p>
+            <p className="v">{a ? <CountUp value={a.see_total} digits={3} /> : "—"}<span className="u">{t("t CO₂e/t", "t CO₂e/t")}</span></p>
+            <div className="f">{a ? t(`${num(a.tonnes)} t diproduksi · porsi ${num(a.share * 100, 1)}%`, `${num(a.tonnes)} t produced · ${num(a.share * 100, 1)}% share`) : t("Per ton produk", "Per tonne of product")}</div>
+          </article>
+        ))}
+        <article className="dx-card dx-kpi">
+          <p className="l">{t("Menurut batas CBAM", "Within the CBAM boundary")}</p>
+          <p className="v">{cbam ? num(cbam.embedded_total_t) : "—"}<span className="u">t CO₂e</span></p>
+          <div className="f">{cbam ? t(`${num(share(cbam.embedded_total_t), 1)}% dari total · Annex IV`, `${num(share(cbam.embedded_total_t), 1)}% of the total · Annex IV`)
+            : calc ? t("Hitung ulang untuk melihat", "Recalculate to see it") : t("Muncul setelah kalkulasi", "Shown after a calculation")}</div>
+        </article>
+      </section>
+
+      {/* ---------- baris 1: komposisi + progres ---------- */}
+      <div className="dx-row">
+        <section className="dx-card" aria-label={t("Komposisi emisi", "Emission composition")}>
+          <div className="dx-card-h">
+            <div>
+              <h2>{t("Komposisi emisi", "Emission composition")}</h2>
+              <p>{tab === "src" ? t("Kontribusi tiap sumber terhadap total, dalam t CO₂e", "Each source's contribution to the total, in t CO₂e")
+                : t("Jejak karbon produk dibandingkan batas CBAM", "Product footprint compared with the CBAM boundary")}</p>
             </div>
-          )) : <div className="ov-unit">{t("Muncul setelah kalkulasi.", "Shown after a calculation.")}</div>}
-        </div>
-        {calc?.has_draft_factors && (
-          <div className="ov-note"><span>{t("Hasil masih draf: ada faktor emisi yang belum disetujui admin.", "Draft result: some emission factors are not yet approved by the reviewer.")}</span><Link href="/faktor">{t("Lihat faktor", "View factors")}</Link></div>
-        )}
-      </section>
-
-      <div className="kpis" data-ui="true">
-        <div className="kpi"><div className="k">{t("Dokumen", "Documents")}</div><div className="v">{data.documents_total}</div><div className="d">{t(`${reading} sedang dibaca`, `${reading} being read`)}</div></div>
-        <div className="kpi"><div className="k">{isAdmin ? t("Menunggu persetujuan", "Awaiting approval") : t("Perlu diperiksa", "To check")}</div><div className="v">{isAdmin ? submitted : toCheck + returned}</div><div className="d">{isAdmin ? t("dari perusahaan ini", "from this company") : returned ? t(`${returned} dikembalikan admin`, `${returned} returned by reviewer`) : t("sebelum diajukan", "before submitting")}</div></div>
-        <div className="kpi"><div className="k">{t("Kategori wajib", "Required categories")}</div><div className="v">{reqDone}<small>/ {reqRequired.length}</small></div><div className="d">{t("punya dokumen tervalidasi", "have validated documents")}</div></div>
-        <div className="kpi"><div className="k">{t("Isu kritis", "Critical issues")}</div><div className="v" style={{ color: critical.length ? "var(--bad)" : undefined }}>{critical.length}</div><div className="d">{critical.length ? t("perlu ditangani", "need attention") : t("tidak ada", "none")}</div></div>
-      </div>
-
-      <section className="panel" aria-label={t("Tahapan periode", "Period stages")}>
-        <div className="panel-head">
-          <div><h2>{t(`Tahapan periode ${data.period.year}`, `Period ${data.period.year} stages`)}</h2><div className="sub">{locked ? t("Data dikunci", "Data locked") : t("Data masih bisa diubah", "Data can still change")}</div></div>
-        </div>
-        <ol className="journey">
-          {steps.map((s, i) => (
-            <li key={s.name} className={`jstep ${s.state}`}>
-              <div className="track"><span className="dot">{s.state === "done" ? "✓" : i + 1}</span><span className="line" /></div>
-              <b>{s.name}</b>
-              <span className="s">{s.sub}</span>
-            </li>
-          ))}
-        </ol>
-        <div className="next-step">
-          <span>{next.text}</span>
-          <Link href={next.href} className="btn primary sm">{next.cta}<IconArrow size={15} /></Link>
-        </div>
-      </section>
-
-      <div className="split">
-        <section className="panel" aria-label={t("Asal emisi", "Emission sources")}>
-          <div className="panel-head">
-            <div><h2>{t("Dari sumber ke produk", "From source to product")}</h2><div className="sub">{t("Lebar pita sebanding dengan t CO₂e", "Ribbon width is proportional to t CO₂e")}</div></div>
-            <Link href="/kalkulasi" className="small strong">{t("Rincian rumus", "Formula details")}</Link>
-          </div>
-          {calc ? (
-            <>
-              <div className="only-wide"><EmissionFlow lines={calc.lines} allocations={calc.allocations} height={340} compact /></div>
-              <div className="only-narrow"><ContributionBars lines={calc.lines} total={calc.total_t} /></div>
-              <div style={{ marginTop: 10 }}><GroupLegend /></div>
-            </>
-          ) : <Empty title={t("Belum ada kalkulasi", "No calculation yet")}>{t("Diagram aliran muncul setelah kalkulasi pertama.", "The flow diagram appears after the first calculation.")}</Empty>}
-        </section>
-
-        <section className="panel" aria-label={t("Perlu ditangani", "Needs attention")}>
-          <div className="panel-head">
-            <h2>{t("Perlu ditangani", "Needs attention")}</h2>
-            {critical.length ? <Badge tone="bad" pip>{t(`${critical.length} kritis`, `${critical.length} critical`)}</Badge> : <Badge tone="ok" pip>{t("Tidak ada yang kritis", "Nothing critical")}</Badge>}
-          </div>
-          {data.issues.length === 0 && <Empty title={t("Semua aturan lolos", "All checks pass")}>{t("Tidak ada isu validasi untuk periode ini.", "There are no validation issues for this period.")}</Empty>}
-          <div className="list">
-            {data.issues.slice(0, 6).map((i, k) => (
-              <Link key={k} href={issueHref(i)} className="list-row">
-                <span className={`sev ${i.severity}`} />
-                <span className="body"><b>{i.title}</b><span className="clamp-2">{i.message}</span></span>
-                <IconArrow size={15} className="faint" />
-              </Link>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      <div className="split">
-        <section className="panel" aria-label={t("Kelengkapan dokumen", "Document coverage")}>
-          <div className="panel-head">
-            <div><h2>{t("Kelengkapan dokumen", "Document coverage")}</h2><div className="sub">{t(`${reqDone} dari ${reqRequired.length} kategori wajib terpenuhi`, `${reqDone} of ${reqRequired.length} required categories covered`)}</div></div>
-            <Link href="/dokumen" className="small strong">{t("Kelola dokumen", "Manage documents")}</Link>
-          </div>
-          <div className="grid-2" style={{ gap: "0 24px" }}>
-            {data.requirements.map((r) => (
-              <Link key={r.code} href="/dokumen" className="list-row" style={{ borderTop: "1px solid var(--line-2)" }}>
-                <span className={`state-icon ${r.state}`}>{r.state === "complete" ? "✓" : r.state === "default" ? "!" : ""}</span>
-                <span className="body"><b style={{ fontSize: 14 }}>{r.name}</b><span>{STATE[r.state]}{!r.required ? ` · ${t("opsional", "optional")}` : ""}</span></span>
-              </Link>
-            ))}
-          </div>
-        </section>
-
-        <section className="panel" aria-label={t("Aktivitas terbaru", "Recent activity")}>
-          <div className="panel-head"><h2>{t("Aktivitas terbaru", "Recent activity")}</h2></div>
-          {data.activity.length === 0 && <Empty title={t("Belum ada aktivitas", "No activity yet")} />}
-          <div className="list">
-            {data.activity.map((a, i) => (
-              <div key={i} className="list-row">
-                <span className="avatar round" style={{ width: 30, height: 30, fontSize: 11 }}>{initials(a.user)}</span>
-                <span className="body"><b style={{ fontSize: 13.5 }}>{a.user}</b><span>{a.summary}</span></span>
-                <span className="tiny faint" style={{ whiteSpace: "nowrap" }}>{when(a.at)}</span>
+            {cbam && (
+              <div className="dx-tabs" role="tablist" aria-label={t("Tampilan komposisi", "Composition view")}>
+                <button role="tab" aria-selected={tab === "src"} onClick={() => setTab("src")}>{t("Per sumber", "By source")}</button>
+                <button role="tab" aria-selected={tab === "cbam"} onClick={() => setTab("cbam")}>{t("Batas CBAM", "CBAM boundary")}</button>
               </div>
-            ))}
+            )}
+          </div>
+          <div className="dx-card-b">
+            {!calc ? (
+              <Empty title={t("Belum ada kalkulasi", "No calculation yet")}>{t("Komposisi muncul setelah kalkulasi pertama.", "The composition appears after the first calculation.")}</Empty>
+            ) : tab === "src" || !cbam ? (
+              <ul className="dx-bars" role="tabpanel">
+                {lines.map((l) => (
+                  <li key={l.key}>
+                    <span className="track">
+                      <span className={`fill ${l.group}`} style={{ width: `${Math.max(2, (l.value_t / maxLine) * 100)}%` }} />
+                      <span className="name"><i className={l.group} aria-hidden="true" />{l.name}{l.source === "default" && <sup title={t("Nilai bawaan literatur", "Literature default")}>†</sup>}</span>
+                    </span>
+                    <span className="v">{num(l.value_t)}</span>
+                    <span className="p">{num(share(l.value_t), 1)}%</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div role="tabpanel">
+                <div className="dx-compare">
+                  <div>
+                    <span>{t("Jejak karbon produk", "Product footprint")}</span>
+                    <b>{num(calc.total_t)} <small>t CO₂e</small></b>
+                    <span className="dx-line"><i style={{ width: "100%" }} /></span>
+                    <em>{t("Kebun sampai pabrik, semua gas rumah kaca", "Plantation to mill, all greenhouse gases")}</em>
+                  </div>
+                  <div>
+                    <span>{t("Batas CBAM", "CBAM boundary")}</span>
+                    <b>{num(cbam.embedded_total_t)} <small>t CO₂e</small></b>
+                    <span className="dx-line cbam"><i style={{ width: `${Math.max(1, share(cbam.embedded_total_t))}%` }} /></span>
+                    <em>{t("Pabrik saja: CO₂ pembakaran, listrik, prekursor", "Mill only: combustion CO₂, electricity, precursors")}</em>
+                  </div>
+                </div>
+                <p className="dx-sub">{t("Di luar batas CBAM", "Outside the CBAM boundary")}</p>
+                <ul className="dx-list">
+                  {outside.map((o) => (
+                    <li key={o.key}><span><b>{o.name}</b><em>{o.reason}</em></span><span className="v">{num(o.value_t)} t</span></li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+          {calc && (
+            <div className="dx-card-f">
+              <span className="dx-legend">
+                <span><i className="direct" />{t("Langsung", "Direct")}</span>
+                <span><i className="indirect" />{t("Listrik", "Electricity")}</span>
+                <span><i className="upstream" />{t("Hulu", "Upstream")}</span>
+              </span>
+              <Link href="/kalkulasi" className="dx-link">{t("Rincian rumus", "Formula details")}<IconArrow size={14} /></Link>
+            </div>
+          )}
+        </section>
+
+        <section className="dx-card" aria-label={t("Progres periode", "Period progress")}>
+          <div className="dx-card-h">
+            <div>
+              <h2>{t("Progres periode", "Period progress")}</h2>
+              <p>{t(`${doneSteps} dari ${steps.length} tahap selesai`, `${doneSteps} of ${steps.length} stages done`)}</p>
+            </div>
+            <span className="dx-pct">{Math.round((doneSteps / steps.length) * 100)}%</span>
+          </div>
+          <div className="dx-card-b">
+            <span className="dx-progress" aria-hidden="true"><i style={{ width: `${(doneSteps / steps.length) * 100}%` }} /></span>
+            <ol className="dx-steps">
+              {steps.map((s) => (
+                <li key={s.name} className={s.state}>
+                  <span className="ic" aria-hidden="true">{s.state === "done" ? <IconCheck size={12} /> : null}</span>
+                  <span className="n">{s.name}</span>
+                  <span className="s">{s.sub}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="dx-card-f dx-next">
+            <p><span>{t("Langkah berikutnya", "Next step")}</span>{next.text}</p>
+            <Link href={next.href} className="btn primary sm">{next.cta}<IconArrow size={14} /></Link>
+          </div>
+        </section>
+      </div>
+
+      {/* ---------- baris insight: tren + temuan otomatis ---------- */}
+      {calc && (
+        <div className="dx-row">
+          <TrendChart data={data} />
+          <section className="dx-card" aria-label={t("Insight", "Insights")}>
+            <div className="dx-card-h">
+              <div>
+                <h2>{t("Insight", "Insights")}</h2>
+                <p>{t(`Temuan otomatis dari kalkulasi v${calc.version}`, `Automatic findings from calculation v${calc.version}`)}</p>
+              </div>
+            </div>
+            <div className="dx-card-b flush"><InsightList calc={calc} data={data} /></div>
+          </section>
+        </div>
+      )}
+
+      {/* ---------- baris 2: tindakan + aktivitas ---------- */}
+      <div className="dx-row">
+        <section className="dx-card" aria-label={t("Perlu ditangani", "Needs attention")}>
+          <div className="dx-card-h">
+            <div>
+              <h2>{t("Perlu ditangani", "Needs attention")}</h2>
+              <p>{docsLine}</p>
+            </div>
+            {critical.length > 0 && <span className="dx-pill bad">{t(`${critical.length} kritis`, `${critical.length} critical`)}</span>}
+          </div>
+          <div className="dx-card-b flush">
+            {data.issues.length === 0 ? (
+              <p className="dx-empty">{t("Tidak ada isu untuk periode ini.", "There are no issues for this period.")}</p>
+            ) : (
+              <ul className="dx-issues">
+                {data.issues.slice(0, 5).map((i, k) => (
+                  <li key={k}>
+                    <Link href={issueHref(i)}>
+                      <span className={`dot ${i.severity}`} aria-hidden="true" />
+                      <span className="t"><b>{i.title}</b><em>{i.message}</em></span>
+                      <IconChevronRight size={16} className="faint" aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {data.issues.length > 5 && (
+            <div className="dx-card-f"><Link href="/validasi" className="dx-link">{t(`Lihat ${data.issues.length - 5} lainnya`, `View ${data.issues.length - 5} more`)}<IconArrow size={14} /></Link></div>
+          )}
+        </section>
+
+        <section className="dx-card" aria-label={t("Aktivitas terbaru", "Recent activity")}>
+          <div className="dx-card-h">
+            <div>
+              <h2>{t("Aktivitas terbaru", "Recent activity")}</h2>
+              <p>{t("Tercatat di jejak audit", "Recorded in the audit trail")}</p>
+            </div>
+          </div>
+          <div className="dx-card-b flush">
+            {data.activity.length === 0 ? <p className="dx-empty">{t("Belum ada aktivitas.", "No activity yet.")}</p> : (
+              <ul className="dx-acts">
+                {data.activity.slice(0, 6).map((a, i) => (
+                  <li key={i}>
+                    <span className="av" aria-hidden="true">{initials(a.user)}</span>
+                    <span className="t"><b>{a.summary}</b><em>{a.user} · {when(a.at)}</em></span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </section>
       </div>

@@ -53,35 +53,35 @@ export const IconBuilding = (p: P) => <Base {...p}><path d="M4 21V5.5A1.5 1.5 0 
 export const IconInbox = (p: P) => <Base {...p}><path d="M3.5 13.5 6 5.5A1.5 1.5 0 0 1 7.4 4.5h9.2A1.5 1.5 0 0 1 18 5.5l2.5 8" /><path d="M3.5 13.5V18a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5v-4.5H15a3 3 0 0 1-6 0z" /></Base>;
 export const IconLogout = (p: P) => <Base {...p}><path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H15" /><path d="M10 16.5 5.5 12 10 7.5M5.5 12H15" /></Base>;
 export const IconKey = (p: P) => <Base {...p}><circle cx="8" cy="15" r="4" /><path d="M11 12l8.5-8.5M16 7l2.5 2.5M14 9l2 2" /></Base>;
+export const IconSidebar = (p: P) => <Base {...p}><rect x="3.5" y="4.5" width="17" height="15" rx="3" /><path d="M9.5 4.5v15" /></Base>;
 export const IconSwap = (p: P) => <Base {...p}><path d="M7 4 3.5 7.5 7 11M3.5 7.5h13M17 13l3.5 3.5L17 20M20.5 16.5h-13" /></Base>;
 export const IconSend = (p: P) => <Base {...p}><path d="M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z" /></Base>;
 export const IconUndo = (p: P) => <Base {...p}><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></Base>;
+export const IconSeal = (p: P) => <Base {...p}><circle cx="12" cy="9.5" r="5.5" /><path d="m9.7 9.6 1.6 1.6 3-3.1" /><path d="M8.6 14 7 21l5-2.6 5 2.6-1.6-7" /></Base>;
 export const IconGlobe = (p: P) => <Base {...p}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" /></Base>;
 
-/* ------------------------------------------------------------------ Logo & Brand Mark */
-export function LogoMark({ size = 28, className = "", ...rest }: SVGProps<SVGSVGElement> & { size?: number }) {
+/* ------------------------------------------------------------------ Logo V-TEKI
+   Sumber: cplogo/Logo.png → public/brand/*.png (mask alfa). Warnanya mengikuti tema seperti teks:
+   bingkai & huruf = currentColor, tagline = --logo-accent (biru di latar terang, biru langit di latar gelap). */
+const LOGO_RATIO = 736 / 528;   // vteki-logo-mark.png
+const WORD_RATIO = 858 / 216;   // vteki-wordmark.png
+
+/** Logo lengkap: bingkai + V-TEKI + "IT & Business Consulting". Untuk area besar (login, kop, footer). */
+export function BrandLogo({ height = 64, className = "", label = "V-TEKI IT & Business Consulting" }:
+  { height?: number; className?: string; label?: string }) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={`brand-mark ${className}`}
-      aria-hidden="true"
-      {...rest}
-    >
-      <g className="scanner-brackets" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M 4 10.5 V 5.5 A 1.5 1.5 0 0 1 5.5 4 H 10.5" />
-        <path d="M 21.5 4 H 26.5 A 1.5 1.5 0 0 1 28 5.5 V 10.5" />
-        <path d="M 4 21.5 V 26.5 A 1.5 1.5 0 0 0 5.5 28 H 10.5" />
-        <path d="M 21.5 28 H 26.5 A 1.5 1.5 0 0 0 28 26.5 V 21.5" />
-      </g>
-      <g className="topo-contours" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M 8 11.5 C 12 9.5 18 13.5 24 10.5" strokeWidth={1.5} opacity={0.65} />
-        <path d="M 8 16 C 13 13.5 17 18.5 24 15.5" strokeWidth={1.9} opacity={0.95} />
-        <path d="M 8 20.5 C 13.5 18 18.5 23 24 21" strokeWidth={1.5} opacity={0.7} />
-      </g>
-    </svg>
+    <span className={`brand-logo ${className}`} role="img" aria-label={label}
+      style={{ height, width: Math.round(height * LOGO_RATIO) }}>
+      <span className="brand-logo-mark" /><span className="brand-logo-tag" />
+    </span>
+  );
+}
+
+/** Huruf "V-TEKI" dari logo yang sama. Untuk navigasi dan tempat kecil, tagline tidak terbaca di ukuran ini. */
+export function BrandWordmark({ height = 18, className = "", label = "V-TEKI" }:
+  { height?: number; className?: string; label?: string }) {
+  return (
+    <span className={`brand-word ${className}`} role="img" aria-label={label}
+      style={{ height, width: Math.round(height * WORD_RATIO) }} />
   );
 }

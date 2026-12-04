@@ -2,33 +2,68 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { api } from "@/lib/api";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { api, superApi } from "@/lib/api";
 import { initials, periodLabel, roleLabel } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import { useSummary } from "@/lib/summary";
 import type { DocumentItem } from "@/lib/types";
 import {
-  IconBuilding, IconCalc, IconCheck, IconChevron, IconFactor, IconFile, IconHome, IconInbox, IconLogout, IconMenu,
-  IconReport, IconSearch, IconSettings, IconSwap, IconTable, IconX, LogoMark,
+  IconBuilding, IconCalc, IconCheck, IconChevron, IconFactor, IconFile, IconFlow, IconHistory, IconHome, IconInbox,
+  IconLogout, IconMenu, IconReport, IconSeal, IconSearch, IconSend, IconSettings, IconShield, IconSidebar, IconSwap, IconTable, IconUsers, IconX,
+  BrandWordmark,
 } from "./Icons";
 import { Badge, Toggles } from "./ui";
+
+const COMPACT_KEY = "karbonlens.sidebar-compact";
 
 type NavItem = { href: string; label: string; short: string; icon: ReactNode; group: string; count?: number; countTone?: "info" };
 
 function useNav(): NavItem[] {
   const t = useT();
-  const { isAdmin, company } = useSession();
+  const { isAdmin, isSuperadmin, company, epoch } = useSession();
   const { summary } = useSummary();
+  const pathname = usePathname();
+  const [pending, setPending] = useState(0);
+  useEffect(() => {
+    if (!isSuperadmin) return;
+    superApi.exceptions("pending").then((x) => setPending(x.length)).catch(() => setPending(0));
+  }, [isSuperadmin, pathname, epoch]);
+  // pesan belum dibaca: diperiksa saat pindah halaman dan tiap 20 detik
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const pull = () => api<{ unread: number }>("/api/messages/unread").then((x) => alive && setUnread(x.unread)).catch(() => undefined);
+    pull();
+    const id = window.setInterval(pull, 20000);
+    return () => { alive = false; window.clearInterval(id); };
+  }, [pathname, epoch]);
+  const pesan = (group: string): NavItem => ({ href: "/pesan", label: t("Pesan", "Messages"), short: t("Pesan", "Chat"), icon: <IconSend />, group, count: unread, countTone: "info" });
   const st = summary?.document_status ?? {};
   const toCheck = (st.needs_review ?? 0) + (st.rejected ?? 0);
   const submitted = st.validated ?? 0;
   const drafts = summary?.issues.find((i) => i.code === "FACTOR_DRAFT") ? Number(summary.issues.find((i) => i.code === "FACTOR_DRAFT")!.title.match(/\d+/)?.[0] ?? 0) : 0;
 
+  if (isSuperadmin) {
+    const g = t("Kebutuhan dokumen", "Document requirements");
+    const a = t("Akses & jejak", "Access & trail");
+    return [
+      { href: "/superadmin", label: t("Ringkasan", "Overview"), short: t("Ringkasan", "Overview"), icon: <IconHome />, group: g },
+      { href: "/superadmin/perusahaan", label: t("Perusahaan", "Companies"), short: t("Perusahaan", "Companies"), icon: <IconBuilding />, group: g },
+      { href: "/superadmin/pengecualian", label: t("Permintaan pengecualian", "Exception requests"), short: t("Pengecualian", "Exceptions"), icon: <IconInbox />, group: g, count: pending, countTone: "info" },
+      { href: "/superadmin/profil", label: t("Profil kebutuhan", "Requirement profiles"), short: t("Profil", "Profiles"), icon: <IconFlow />, group: g },
+      { href: "/superadmin/katalog", label: t("Katalog dokumen", "Document catalogue"), short: t("Katalog", "Catalogue"), icon: <IconFile />, group: g },
+      { href: "/superadmin/admin", label: t("Admin peninjau", "Reviewers"), short: t("Admin", "Reviewers"), icon: <IconUsers />, group: a },
+      { href: "/superadmin/audit", label: t("Log audit", "Audit log"), short: t("Audit", "Audit"), icon: <IconHistory />, group: a },
+      pesan(a),
+      { href: "/pengaturan", label: t("Akun saya", "My account"), short: t("Akun", "Account"), icon: <IconSettings />, group: t("Pengaturan", "Settings") },
+    ];
+  }
   if (isAdmin) {
     const items: NavItem[] = [
       { href: "/admin", label: t("Perusahaan saya", "My companies"), short: t("Portofolio", "Portfolio"), icon: <IconBuilding />, group: t("Portofolio", "Portfolio") },
+      pesan(t("Portofolio", "Portfolio")),
     ];
     if (company) {
       const g = t("Perusahaan dipilih", "Selected company");
@@ -40,6 +75,7 @@ function useNav(): NavItem[] {
         { href: "/faktor", label: t("Faktor emisi", "Emission factors"), short: t("Faktor", "Factors"), icon: <IconFactor />, group: g, count: drafts },
         { href: "/kalkulasi", label: t("Kalkulasi", "Calculation"), short: t("Hitung", "Calculate"), icon: <IconCalc />, group: g },
         { href: "/laporan", label: t("Laporan & penguncian", "Report & lock"), short: t("Laporan", "Report"), icon: <IconReport />, group: g },
+        { href: "/pernyataan", label: t("Pernyataan emisi", "Emissions statement"), short: t("Pernyataan", "Statement"), icon: <IconSeal />, group: g },
       );
     }
     items.push({ href: "/pengaturan", label: company ? t("Profil & akun", "Profile & account") : t("Akun saya", "My account"), short: t("Akun", "Account"), icon: <IconSettings />, group: t("Pengaturan", "Settings") });
@@ -54,95 +90,63 @@ function useNav(): NavItem[] {
     { href: "/faktor", label: t("Faktor emisi", "Emission factors"), short: t("Faktor", "Factors"), icon: <IconFactor />, group: t("Emisi", "Emissions") },
     { href: "/kalkulasi", label: t("Kalkulasi CBAM", "CBAM calculation"), short: t("Hitung", "Calculate"), icon: <IconCalc />, group: t("Emisi", "Emissions") },
     { href: "/laporan", label: t("Tinjauan & laporan", "Review & report"), short: t("Laporan", "Report"), icon: <IconReport />, group: t("Pelaporan", "Reporting") },
+    { href: "/pernyataan", label: t("Pernyataan emisi", "Emissions statement"), short: t("Pernyataan", "Statement"), icon: <IconSeal />, group: t("Pelaporan", "Reporting") },
+    pesan(t("Bantuan", "Help")),
     { href: "/pengaturan", label: t("Perusahaan & akun", "Company & account"), short: t("Akun", "Account"), icon: <IconSettings />, group: t("Pengaturan", "Settings") },
   ];
 }
 
-function HeaderNav({ items, activeHref }: { items: NavItem[]; activeHref?: string }) {
-  const containerRef = useRef<HTMLElement>(null);
-  const [indicator, setIndicator] = useState<{ x: number; w: number; h: number; opacity: number } | null>(null);
-  const linkRefs = useRef<Map<string, HTMLAnchorElement>>(new Map());
-
-  const moveToHref = (href?: string) => {
-    if (!href || !containerRef.current) {
-      setIndicator((prev) => (prev ? { ...prev, opacity: 0 } : null));
-      return;
-    }
-    const el = linkRefs.current.get(href);
-    if (!el || !containerRef.current) {
-      setIndicator((prev) => (prev ? { ...prev, opacity: 0 } : null));
-      return;
-    }
-    setIndicator({
-      x: el.offsetLeft,
-      w: el.offsetWidth,
-      h: el.offsetHeight || 36,
-      opacity: 1,
-    });
-  };
-
-  useEffect(() => {
-    moveToHref(activeHref);
-    const onResize = () => moveToHref(activeHref);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [activeHref]);
-
-  return (
-    <nav
-      ref={containerRef}
-      className="topbar-nav hide-m sliding-nav-container"
-      aria-label="Menu navigasi"
-      onMouseLeave={() => moveToHref(activeHref)}
-    >
-      {indicator && (
-        <span
-          className="sliding-nav-box"
-          aria-hidden="true"
-          style={{
-            transform: `translate3d(${indicator.x}px, -50%, 0)`,
-            width: `${indicator.w}px`,
-            height: `${indicator.h}px`,
-            opacity: indicator.opacity,
-          }}
-        />
-      )}
-      {items.map((n) => {
-        const active = activeHref === n.href;
-        return (
-          <Link
-            key={n.href}
-            href={n.href}
-            ref={(el) => {
-              if (el) linkRefs.current.set(n.href, el);
-              else linkRefs.current.delete(n.href);
-            }}
-            onMouseEnter={() => moveToHref(n.href)}
-            aria-current={active ? "page" : undefined}
-          >
-            <span>{n.short}</span>
-            {!!n.count && <span className={`count mono ${n.countTone ?? ""}`} style={{ marginLeft: 2 }}>{n.count}</span>}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-
 export function AppShell({ children }: { children: ReactNode }) {
   const t = useT();
-  const { user, isAdmin, company, logout } = useSession();
+  const { user, isAdmin, isSuperadmin, company, logout } = useSession();
   const { summary, refreshSummary } = useSummary();
   const nav = useNav();
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [palette, setPalette] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  // pil penanda menu aktif: mengikuti posisi tautan aktif dan bergeser halus saat pindah halaman
+  const [pill, setPill] = useState<{ top: number; height: number; ready: boolean } | null>(null);
+
+  // sidebar yang diciutkan diingat per peramban (pilihan tampilan, bukan data)
+  useEffect(() => {
+    try {
+      setCompact(window.localStorage.getItem(COMPACT_KEY) === "1");
+    } catch {
+      /* mode privat */
+    }
+  }, []);
+  const toggleCompact = () => setCompact((c) => {
+    try {
+      window.localStorage.setItem(COMPACT_KEY, c ? "0" : "1");
+    } catch {
+      /* mode privat */
+    }
+    return !c;
+  });
 
   useEffect(() => {
     setOpen(false);
     refreshSummary();
+    // konten menggulir di dalam kanvas, bukan jendela → kembalikan ke atas setiap pindah halaman
+    mainRef.current?.scrollTo({ top: 0 });
   }, [pathname, refreshSummary]);
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const place = () => {
+      const a = nav.querySelector<HTMLElement>('a[aria-current="page"]');
+      setPill((p) => (a ? { top: a.offsetTop, height: a.offsetHeight, ready: !!p } : null));
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [pathname, compact, nav.length]);
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -155,7 +159,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
+  // "/superadmin" (Ringkasan) hanya aktif di halamannya sendiri; sub-halaman superadmin punya menunya masing-masing
+  const isActive = (href: string) => pathname === href || (href !== "/superadmin" && pathname.startsWith(href + "/"));
+  const home = isSuperadmin ? "/superadmin" : isAdmin ? "/admin" : "/dashboard";
   const current = nav.find((n) => isActive(n.href));
   const groups = nav.reduce<{ name: string; items: NavItem[] }[]>((acc, n) => {
     const g = acc.find((x) => x.name === n.group);
@@ -163,9 +169,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     else acc.push({ name: n.group, items: [n] });
     return acc;
   }, []);
-  const tabs = isAdmin
-    ? (company ? ["/admin", "/validasi", "/dokumen", "/kalkulasi", "/laporan"] : ["/admin", "/pengaturan"])
-    : ["/dashboard", "/dokumen", "/validasi", "/kalkulasi", "/laporan"];
+  const tabs = isSuperadmin
+    ? ["/superadmin", "/superadmin/perusahaan", "/superadmin/pengecualian", "/superadmin/admin", "/superadmin/audit"]
+    : isAdmin
+      ? (company ? ["/admin", "/validasi", "/dokumen", "/kalkulasi", "/laporan"] : ["/admin", "/pengaturan"])
+      : ["/dashboard", "/dokumen", "/validasi", "/kalkulasi", "/laporan"];
   const tabItems = tabs.map((h) => nav.find((n) => n.href === h)).filter(Boolean) as NavItem[];
   const signOut = () => {
     logout();
@@ -173,27 +181,27 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="shell">
+    <div className={`shell ${compact ? "compact" : ""}`}>
       {open && <div className="drawer-backdrop" onClick={() => setOpen(false)} />}
       <aside className={`sidebar ${open ? "open" : ""}`} aria-label={t("Navigasi utama", "Main navigation")}>
         <div className="inline nowrap" style={{ justifyContent: "space-between" }}>
-          <Link href={isAdmin ? "/admin" : "/dashboard"} className="brand">
-            <LogoMark size={26} />
-            <span className="brand-text">
-              <span className="brand-wordmark">KarbonLens</span>
-              <span className="brand-badge">AUDIT OS</span>
-            </span>
+          <Link href={home} className="brand">
+            <BrandWordmark height={20} />
           </Link>
           <button className="btn ghost icon sm menu-btn" onClick={() => setOpen(false)} aria-label={t("Tutup menu", "Close menu")}><IconX size={18} /></button>
+          <button className="btn ghost icon sm compact-btn" onClick={toggleCompact} aria-pressed={compact}
+            aria-label={compact ? t("Lebarkan sidebar", "Expand sidebar") : t("Ciutkan sidebar", "Collapse sidebar")}
+            title={compact ? t("Lebarkan sidebar", "Expand sidebar") : t("Ciutkan sidebar", "Collapse sidebar")}><IconSidebar size={17} /></button>
         </div>
         <ContextCard />
-        <nav className="nav">
+        <nav className="nav" ref={navRef}>
+          {pill && <span className="nav-pill" data-ready={pill.ready} style={{ transform: `translateY(${pill.top}px)`, height: pill.height }} aria-hidden="true" />}
           {groups.map((g) => (
             <div key={g.name} style={{ display: "contents" }}>
               <div className="nav-group">{g.name}</div>
               {g.items.map((n) => (
-                <Link key={n.href} href={n.href} aria-current={isActive(n.href) ? "page" : undefined}>
-                  {n.icon}<span>{n.label}</span>
+                <Link key={n.href} href={n.href} aria-current={isActive(n.href) ? "page" : undefined} title={compact ? n.label : undefined}>
+                  {n.icon}<span className="label">{n.label}</span>
                   {!!n.count && <span className={`count mono ${n.countTone ?? ""}`}>{n.count}</span>}
                 </Link>
               ))}
@@ -207,30 +215,26 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <div className="main-col">
+      <div className="main-col" ref={mainRef}>
         <header className="topbar">
           <button className="btn ghost icon menu-btn" onClick={() => setOpen(true)} aria-label={t("Buka menu", "Open menu")}><IconMenu /></button>
-          <Link href={isAdmin ? "/admin" : "/dashboard"} className="brand-m">
-            <LogoMark size={24} />
-            <span className="brand-wordmark" style={{ fontSize: 16 }}>KarbonLens</span>
+          <Link href={home} className="brand-m">
+            <BrandWordmark height={16} />
           </Link>
           <div className="crumbs">
             {company && <span className="hide-s ellipsis" style={{ maxWidth: 260 }}>{company.name}</span>}
-            {company && summary && <span className="sep hide-s">/</span>}
-            {summary && <span className="hide-s">{t("Periode", "Period")} {summary.period.year}</span>}
-            {(company || summary) && <span className="sep hide-s">/</span>}
-            <b className="ellipsis">{current?.label ?? "KarbonLens"}</b>
+            {company && <span className="sep hide-s">/</span>}
+            <b className="ellipsis">{current?.label ?? "V-TEKI"}</b>
           </div>
-          <HeaderNav items={tabItems} activeHref={current?.href} />
           <span className="spacer" />
-          {summary && <span className="hide-m"><PeriodBadge status={summary.period.status} /></span>}
+          <PeriodPicker />
           <button className="search-btn" onClick={() => setPalette(true)} aria-label={t("Cari", "Search")}>
             <IconSearch size={16} /><span>{t("Cari dokumen atau halaman", "Search documents or pages")}</span><kbd>Ctrl K</kbd>
           </button>
-          <Toggles />
+          <span className="hide-m"><Toggles /></span>
           <UserMenu onSignOut={signOut} />
         </header>
-        <main className="content" id="main">{children}</main>
+        <main className="content" id="main" data-area={isSuperadmin ? "superadmin" : undefined}>{children}</main>
       </div>
 
       <nav className="tabbar" aria-label={t("Navigasi cepat", "Quick navigation")}>
@@ -245,17 +249,33 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function PeriodBadge({ status }: { status: string }) {
+/** Pemilih periode di topbar: tahun + status periode (teks, bukan hanya warna). */
+function PeriodPicker() {
   const t = useT();
-  const p = periodLabel(status, t);
-  return <Badge tone={p.tone} pip>{p.label}</Badge>;
+  const { periods, period, setPeriodId } = useSession();
+  if (!periods.length || !period) return null;
+  const st = periodLabel(period.status, t);
+  return (
+    <label className="period-pick" title={t("Periode pelaporan", "Reporting period")}>
+      <span className="sr-only">{t("Periode pelaporan", "Reporting period")}</span>
+      <span className={`pip ${st.tone}`} aria-hidden="true" />
+      <select value={period.id} onChange={(e) => setPeriodId(Number(e.target.value))}>
+        {periods.map((p) => (
+          <option key={p.id} value={p.id}>
+            {t("Periode", "Period")} {p.year}{p.version > 1 ? ` · v${p.version}` : ""}
+          </option>
+        ))}
+      </select>
+      <span className="st hide-m">{st.label}</span>
+    </label>
+  );
 }
 
 /** Kartu konteks: perusahaan aktif + periode. Admin dapat berganti perusahaan dari sini. */
 function ContextCard() {
   const t = useT();
   const router = useRouter();
-  const { isAdmin, company, companies, selectCompany, periods, period, setPeriodId } = useSession();
+  const { isAdmin, isSuperadmin, company, companies, selectCompany } = useSession();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -273,7 +293,12 @@ function ContextCard() {
 
   return (
     <div className="stack tight" ref={ref} style={{ position: "relative" }}>
-      {isAdmin ? (
+      {isSuperadmin ? (
+        <div className="ctx-card" style={{ cursor: "default" }}>
+          <span className="avatar"><IconShield size={16} /></span>
+          <span className="who"><b>{t("Pengelola sistem", "System administrator")}</b><span>{t("Semua perusahaan", "All companies")}</span></span>
+        </div>
+      ) : isAdmin ? (
         <button type="button" className="ctx-card" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
           <span className="avatar">{company ? initials(company.name) : <IconBuilding size={16} />}</span>
           <span className="who">
@@ -300,18 +325,6 @@ function ContextCard() {
           {!companies.length && <div className="tiny muted" style={{ padding: 10 }}>{t("Belum ada perusahaan yang ditugaskan.", "No companies assigned yet.")}</div>}
         </div>
       )}
-      {periods.length > 0 && (
-        <label className="field" style={{ gap: 4 }}>
-          <span className="sr-only">{t("Periode pelaporan", "Reporting period")}</span>
-          <select className="select" style={{ height: 36, fontSize: 13.5 }} value={period?.id ?? ""} onChange={(e) => setPeriodId(Number(e.target.value))}>
-            {periods.map((p) => (
-              <option key={p.id} value={p.id}>
-                {t("Periode", "Period")} {p.year}{p.version > 1 ? ` · v${p.version}` : ""}{p.status === "locked" ? ` · ${t("dikunci", "locked")}` : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
     </div>
   );
 }
@@ -335,6 +348,7 @@ function UserMenu({ onSignOut }: { onSignOut: () => void }) {
       {open && (
         <div className="menu-pop" role="menu">
           <div className="head"><b>{user?.name}</b><span>{user?.email}</span><div style={{ marginTop: 6 }}><Badge tone="info">{roleLabel(user?.role, t)}</Badge></div></div>
+          <div className="menu-toggles only-narrow"><span className="tiny muted">{t("Bahasa & tema", "Language & theme")}</span><Toggles /></div>
           <Link href="/pengaturan#akun" onClick={() => setOpen(false)}><IconSettings size={16} />{t("Pengaturan akun", "Account settings")}</Link>
           <button type="button" onClick={onSignOut}><IconLogout size={16} />{t("Keluar", "Sign out")}</button>
         </div>

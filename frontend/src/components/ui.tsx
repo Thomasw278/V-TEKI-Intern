@@ -4,26 +4,23 @@ import {
   createContext, useCallback, useContext, useEffect, useRef, useState,
   type ButtonHTMLAttributes, type ReactNode,
 } from "react";
+import { ApiError } from "@/lib/api";
 import { statusLabel, type Tone } from "@/lib/format";
 import { locale, useLang, useT } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
-import { IconMoon, IconSun, IconX, LogoMark } from "./Icons";
+import { BrandLogo, BrandWordmark, IconLock, IconMoon, IconSun, IconX } from "./Icons";
 
-export { LogoMark };
+export { BrandLogo, BrandWordmark };
 
 /* ------------------------------------------------------------------ Logo & Brand */
-export function Logo({ size = 28 }: { size?: number }) {
-  return <LogoMark size={size} />;
+export function Logo({ height = 64 }: { height?: number }) {
+  return <BrandLogo height={height} />;
 }
 
-export function Brand({ size = 26, showBadge = true, className = "" }: { size?: number; showBadge?: boolean; className?: string }) {
+export function Brand({ height = 18, className = "" }: { height?: number; className?: string }) {
   return (
     <span className={`brand-identity ${className}`}>
-      <LogoMark size={size} />
-      <span className="brand-text">
-        <span className="brand-wordmark">KarbonLens</span>
-        {showBadge && <span className="brand-badge">AUDIT OS</span>}
-      </span>
+      <BrandWordmark height={height} />
     </span>
   );
 }
@@ -93,6 +90,12 @@ export function Loading({ rows = 2 }: { rows?: number }) {
 export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const t = useT();
   const msg = error instanceof Error ? error.message : String(error);
+  if (error instanceof ApiError && error.status === 403) {
+    // peran tidak berhak: mencoba lagi tidak akan mengubah hasilnya
+    return (
+      <Empty icon={<IconLock />} title={t("Anda tidak punya akses ke halaman ini", "You do not have access to this page")}>{msg}</Empty>
+    );
+  }
   return (
     <div className="banner bad anim-shake" role="alert">
       <span className="grow">{msg}</span>

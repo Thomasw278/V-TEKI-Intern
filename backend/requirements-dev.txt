@@ -1,0 +1,4 @@
+# Hanya untuk tes & benchmark akurasi (tests/bench): membuat dokumen uji PDF dan XLS.
+-r requirements.txt
+fpdf2>=2.7
+xlwt>=1.3

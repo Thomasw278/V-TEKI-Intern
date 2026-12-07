@@ -148,7 +148,7 @@ export default function RegisterPage() {
           <div className="form-grid">
             <div className="field full">
               <label htmlFor="cn">{t("Nama perusahaan", "Company name")}</label>
-              <input id="cn" className="input" value={company.name} onChange={(e) => setC("name", e.target.value)} placeholder="PT Kebun Mitra Sejahtera" autoFocus />
+              <input id="cn" className="input" value={company.name} onChange={(e) => setC("name", e.target.value)} placeholder="PT Baja Nusantara" autoFocus />
             </div>
             <div className="field">
               <label htmlFor="lid">{t("NPWP / NIB (opsional)", "Tax / business ID (optional)")}</label>
@@ -162,15 +162,15 @@ export default function RegisterPage() {
             </div>
             <div className="field full">
               <label htmlFor="adr">{t("Alamat", "Address")}</label>
-              <textarea id="adr" className="textarea" rows={2} value={company.address} onChange={(e) => setC("address", e.target.value)} placeholder="Jl. Lintas Timur Km 87, Desa Sei Rimba" />
+              <textarea id="adr" className="textarea" rows={2} value={company.address} onChange={(e) => setC("address", e.target.value)} placeholder="Jl. Raya Anyer Km 12, Kawasan Industri" />
             </div>
             <div className="field">
               <label htmlFor="prov">{t("Provinsi", "Province")}</label>
-              <input id="prov" className="input" value={company.province} onChange={(e) => setC("province", e.target.value)} placeholder="Riau" />
+              <input id="prov" className="input" value={company.province} onChange={(e) => setC("province", e.target.value)} placeholder="Banten" />
             </div>
             <div className="field">
               <label htmlFor="city">{t("Kabupaten / kota", "Regency / city")}</label>
-              <input id="city" className="input" value={company.city} onChange={(e) => setC("city", e.target.value)} placeholder="Pelalawan" />
+              <input id="city" className="input" value={company.city} onChange={(e) => setC("city", e.target.value)} placeholder="Cilegon" />
             </div>
             <div className="field">
               <label htmlFor="pc">{t("Kode pos", "Postal code")}</label>
@@ -194,7 +194,7 @@ export default function RegisterPage() {
                   <div className="form-grid">
                     <div className="field full" style={{ paddingRight: 36 }}>
                       <label>{t("Nama fasilitas", "Facility name")}</label>
-                      <input className="input" value={f.name} onChange={(e) => setF(i, { name: e.target.value })} placeholder={f.type === "pabrik" ? "PKS Sei Rimba" : "Kebun Sei Rimba"} />
+                      <input className="input" value={f.name} onChange={(e) => setF(i, { name: e.target.value })} placeholder={f.type === "pabrik" ? "Pabrik baja Cilegon" : f.type === "gudang" ? "Gudang produk jadi" : "Kebun Sei Rimba"} />
                     </div>
                     <div className="field">
                       <label>{t("Jenis", "Type")}</label>
@@ -239,7 +239,7 @@ export default function RegisterPage() {
                     <div className="field"><label>{t("Kode CN (menentukan sektor CBAM)", "CN code (sets the CBAM sector)")}</label><input className="input mono" value={p.cn_code} placeholder="7208 51 20" onChange={(e) => setP(i, { cn_code: e.target.value })} /><CnHint check={checkCn(p.cn_code)} /></div>
                     <div className="field">
                       <label>{t("Harga rata-rata", "Average price")}</label>
-                      <div className="input-affix"><input className="input num" inputMode="decimal" value={p.price_per_kg} onChange={(e) => setP(i, { price_per_kg: e.target.value })} placeholder="12.000" /><span className="affix">Rp/kg</span></div>
+                      <div className="input-affix"><input className="input num" inputMode="decimal" value={p.price_per_kg} onChange={(e) => setP(i, { price_per_kg: e.target.value })} placeholder="9.500" /><span className="affix">Rp/kg</span></div>
                     </div>
                   </div>
                 </div>

@@ -11,6 +11,7 @@ export interface User {
   role: Role;
   is_active: boolean;
   company_id: number | null;
+  avatar?: string | null;
 }
 
 export interface CompanyBrief {
@@ -61,7 +62,7 @@ export interface Company {
   city: string | null;
   postal_code: string | null;
   phone: string | null;
-  /** Registrasi operator CBAM (Reg. 2025/2083 Pasal 3(31), 10(2)(a),(c)). */
+  /** Registrasi operator CBAM (Reg. 2023/956 Pasal 10(2)(a),(c)). */
   main_activity: string | null;
   parent_company: string | null;
   parent_legal_id: string | null;
@@ -96,7 +97,7 @@ export interface Facility {
   capacity_tph: string | null;
   soil_type: "mineral" | "gambut" | "campuran" | null;
   address: string | null;
-  /** Koordinat instalasi, 6 desimal (Reg. 2025/2083 Pasal 10(2)(b)). */
+  /** Koordinat instalasi, 6 desimal (Reg. 2023/956 Pasal 10(2)(b)). */
   latitude: string | null;
   longitude: string | null;
 }
@@ -609,8 +610,9 @@ export interface StatementCheck {
   cbam?: { embedded_total_t: number; verified: boolean; products: { code: string; see_total: number }[] } | null;
 }
 
-/** Emisi tertanam menurut batas CBAM (Reg. 2023/956 diubah Reg. 2025/2083), dihitung berdampingan dengan jejak karbon produk. */
+/** Emisi tertanam menurut batas CBAM (Reg. 2023/956), dihitung berdampingan dengan jejak karbon produk. */
 export interface CbamResult {
+  scope?: { status: "mandatory" | "mixed" | "simulation"; note: string };
   basis: string;
   attr_dir_t: number;
   attr_indir_t?: number;
@@ -628,13 +630,34 @@ export interface CbamResult {
   /** peringatan kepatuhan CBAM (mis. prekursor tanpa SEE pemasok); kosong/absen pada hasil lama */
   warnings?: string[];
   allocations: { code: string; name: string; tonnes: number; share: number; see_dir: number; see_indir: number; see_total: number; carbon_price_eur_per_t?: number }[];
-  /** Absen pada hasil sebelum Reg. 2025/2083 diterapkan. */
+  /** Absen pada hasil lama. */
   precursors?: CbamPrecursor[];
   determination?: "actual" | "default";
   determination_note?: string;
   precursor_methods?: Record<"supplier" | "supplier_total" | "default", number>;
   verification?: CbamVerification;
   carbon_price?: CbamCarbonPriceResult;
+  /** Estimasi sertifikat CBAM (1 sertifikat = 1 t CO2e); absen pada hasil lama. */
+  certificates?: CbamCertificates;
+}
+
+export interface CbamCertificates {
+  unit: string;
+  year: number | null;
+  mandatory: boolean;
+  gross: number;
+  obligation_share: number;
+  obligation_share_source: "schedule" | "manual";
+  adjusted: number;
+  price_reduction: number;
+  net: number;
+  price_eur: number | null;
+  cost_eur: number | null;
+  cost_gross_eur: number | null;
+  quarterly_min: number[];
+  per_product: { code: string; name: string; tonnes: number; certificates_per_t: number; gross: number; adjusted: number }[];
+  deadlines: { declaration_surrender: string | null; repurchase_request: string | null; repurchase_limit: string; cancellation: string };
+  notes: string[];
 }
 
 /** Status satu material terhadap EE_InpMat (Annex IV titik 3 & 4.1). */
@@ -696,6 +719,8 @@ export interface CbamCarbonPriceResult {
 export interface CbamInfo {
   verification: CbamVerification;
   carbon_price: { status: "unset" | "none" | "paid"; entries: CarbonPriceEntry[] };
+  certificate?: { price_eur: number | string | null; obligation_share: number | string | null };
+  year?: number;
   readiness: { key: string; name: string; ok: boolean; ref: string; note: string }[];
   locked: boolean;
 }

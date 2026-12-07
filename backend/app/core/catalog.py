@@ -53,7 +53,7 @@ DOC_TYPES: tuple[DocType, ...] = (
             FieldSpec("quantity_t", "Kuantitas", "t"),
             FieldSpec("supplier", "Pemasok", kind="text", required=False),
             FieldSpec("country", "Negara asal", kind="text", required=False),
-            # kode CN menentukan apakah material termasuk barang Annex I (prekursor CBAM) — Reg. 2025/2083 Annex I titik 3
+            # kode CN menentukan apakah material termasuk barang Annex I (prekursor CBAM) — Reg. 2023/956 Annex I titik 3
             FieldSpec("cn_code", "Kode CN / HS", kind="text", required=False),
             FieldSpec("see_supplier", "SEE pemasok", "t CO2e/t", required=False),
             # SEE langsung & tidak langsung dipisah (Methodology Act Eq. 57–58)
@@ -168,6 +168,19 @@ DOC_TYPES: tuple[DocType, ...] = (
             FieldSpec("source", "Sumber", kind="text", required=False),
         ),
     ),
+    DocType(
+        "proses", 11, "Emisi proses industri", False, "Scope 1 — proses",
+        "Neraca bahan proses: karbonat yang dikalsinasi, reduktor/elektroda karbon, pengukuran N2O, PFC (CF4/C2F6).",
+        ("kalsinasi", "klinker", "batu kapur", "limestone", "kokas", "reduktor", "anoda", "elektroda", "n2o", "asam nitrat",
+         "pfc", "cf4", "c2f6", "anode effect", "neraca bahan proses"),
+        (
+            FieldSpec("process_type", "Jenis proses", kind="text"),
+            FieldSpec("material_name", "Bahan / gas", kind="text", required=False),
+            FieldSpec("quantity_t", "Kuantitas bahan atau gas", "t"),
+            FieldSpec("carbon_fraction", "Kadar karbon (reduktor)", "-", required=False),
+        ),
+        scope12=True,
+    ),
 )
 
 DOC_TYPE_BY_CODE = {d.code: d for d in DOC_TYPES}
@@ -224,7 +237,7 @@ DEFAULT_FACTORS: tuple[FactorSpec, ...] = (
 
 
 # ---------------------------------------------------------------------------------------------
-# CBAM — barang Annex I, negara EU ETS, dan nilai bawaan prekursor (Reg. (EU) 2023/956 diubah 2025/2083)
+# CBAM — barang Annex I, negara EU ETS, dan nilai bawaan prekursor (Reg. (EU) 2023/956)
 # ---------------------------------------------------------------------------------------------
 CBAM_SECTORS: dict[str, str] = {
     "semen": "Semen", "listrik": "Listrik", "pupuk": "Pupuk", "besi_baja": "Besi & baja",
@@ -261,7 +274,7 @@ def normalise_cn(code: str | None) -> str:
 def annex_i_sector(code: str | None) -> tuple[str | None, str]:
     """Sektor CBAM untuk kode CN (atau HS 6 digit / BTKI 8 digit), atau (None, alasan).
 
-    Mengikuti Annex I Reg. 2023/956 sebagaimana diubah Reg. 2025/2083 (titik 28). Hasil "ambigu" bila kode
+    Mengikuti Annex I Reg. 2023/956. Hasil "ambigu" bila kode
     terlalu pendek untuk entri yang lebih rinci (mis. '2507 00' bisa kaolin atau bukan)."""
     cn = normalise_cn(code)
     if len(cn) < 4:
@@ -277,6 +290,85 @@ def annex_i_sector(code: str | None) -> tuple[str | None, str]:
         if len(cn) < len(prefix) and prefix.startswith(cn):
             return None, f"Kode CN {cn} kurang lengkap; tulis 8 digit untuk memastikan termasuk Annex I"
     return None, "Bukan barang Annex I CBAM"
+
+
+# --- Deteksi sektor perusahaan dari kode CN produknya -----------------------------------------------------------
+# Produk sawit (bukan barang Annex I → bagian CBAM bersifat sukarela). 1511 minyak sawit, 1513 21/29 minyak inti sawit,
+# 1207 10 biji/inti sawit, 2306 60 bungkil inti sawit, 3823 asam lemak (PFAD) — hanya dipakai untuk mengenali perusahaan sawit.
+PALM_CN = ("1511", "151321", "151329", "120710", "230660")
+# Kategori yang hanya relevan untuk rantai kebun–pabrik sawit
+SAWIT_ONLY_TYPES = ("lahan", "pupuk", "pome")
+# Emisi tidak langsung masuk SEE barang hanya untuk semen dan pupuk (Pasal 7 jo. Annex IV, Reg. 2023/956)
+INDIRECT_SECTORS = ("semen", "pupuk")
+# Sektor yang biasanya punya emisi proses (kalsinasi, reduktor/elektroda, N2O, PFC)
+PROCESS_SECTORS = ("semen", "pupuk", "besi_baja", "aluminium", "hidrogen")
+# Gas selain CO2 yang dihitung CBAM, per sektor (Annex I Reg. 2023/956)
+SECTOR_GASES = {"pupuk": ("N2O",), "aluminium": ("CF4", "C2F6")}
+
+
+def product_sector(cn_code: str | None) -> str | None:
+    """'sawit' | kode sektor CBAM | None (kode kosong / sektor lain)."""
+    cn = normalise_cn(cn_code)
+    if not cn:
+        return None
+    if cn.startswith(PALM_CN):
+        return "sawit"
+    return annex_i_sector(cn)[0]
+
+
+def detect_sectors(products) -> dict:
+    """Ringkasan sektor perusahaan dari produknya. `products` = iterable objek/dict dengan code, name, cn_code."""
+    get = lambda p, k: (p.get(k) if isinstance(p, dict) else getattr(p, k, None))  # noqa: E731
+    groups: dict[str, list[str]] = {}
+    no_cn, other = [], []
+    for p in products:
+        label = f"{get(p, 'code') or ''} {get(p, 'name') or ''}".strip()
+        cn = get(p, "cn_code")
+        sec = product_sector(cn)
+        if not normalise_cn(cn):
+            no_cn.append(label)
+        elif sec:
+            groups.setdefault(sec, []).append(label)
+        else:
+            other.append(label)
+    cbam = [s for s in CBAM_SECTORS if s in groups]
+    sectors = [{"code": s, "name": CBAM_SECTORS[s], "count": len(groups[s]), "products": groups[s]} for s in cbam]
+    palm = len(groups.get("sawit", []))
+    known = sum(len(v) for v in groups.values()) + len(other)
+    if cbam:
+        summary = "Sektor CBAM: " + ", ".join(f"{x['name']} (dari {x['count']} produk)" for x in sectors)
+    elif known:
+        summary = "Produk bukan barang Annex I CBAM" + (" (produk sawit — pelaporan CBAM sukarela)" if palm else "")
+    else:
+        summary = "Kode CN produk belum diisi — sektor CBAM belum bisa dideteksi"
+    return {
+        "sectors": sectors, "primary": cbam[0] if cbam else None, "annex_i": bool(cbam),
+        "palm_products": palm, "other_products": len(other), "missing_cn": no_cn,
+        # perusahaan sawit: ada produk sawit, atau belum ada kode CN sama sekali (tidak mengubah perilaku lama)
+        "is_palm": bool(palm) or not known,
+        "indirect_counted": [s for s in cbam if s in INDIRECT_SECTORS],
+        "summary": summary,
+    }
+
+
+def sector_mismatch(company_sector: str | None, detection: dict) -> str | None:
+    """Peringatan bila sektor pilihan perusahaan tidak cocok dengan sektor hasil deteksi produk."""
+    label = (company_sector or "").lower()
+    if not label:
+        return None
+    says_palm = bool(re.search(r"sawit|palm|cpo", label))
+    detected = {x["code"] for x in detection["sectors"]}
+    if says_palm and detected and not detection["palm_products"]:
+        names = ", ".join(x["name"] for x in detection["sectors"])
+        return f"Sektor perusahaan '{company_sector}', tetapi kode CN produk menunjukkan sektor CBAM {names}."
+    if not says_palm and detection["palm_products"] and not detected:
+        return f"Sektor perusahaan '{company_sector}', tetapi semua produk berkode CN sawit."
+    for code, name in CBAM_SECTORS.items():
+        hit = code.replace("_", " ") in label or name.lower() in label or (code == "besi_baja" and re.search(r"besi|baja|steel", label))
+        if hit and detected and code not in detected:
+            names = ", ".join(x["name"] for x in detection["sectors"])
+            return f"Sektor perusahaan '{company_sector}', tetapi kode CN produk terdeteksi sebagai {names}."
+    return None
 
 
 # Annex III titik 1 (negara/wilayah di luar UE yang dikecualikan karena EU ETS berlaku atau terhubung penuh) + 27 negara UE.
@@ -379,11 +471,11 @@ PRECURSOR_DEFAULT_FACTORS: tuple[FactorSpec, ...] = (
     *(FactorSpec(precursor_default_code(s, k), f"Nilai bawaan prekursor {CBAM_SECTORS[s].lower()} — "
                  f"{'langsung' if k == 'dir' else 'tidak langsung'}", Decimal("0"), "t CO2e/t",
                  "Default Values Act CBAM (IR (EU) 2025/2621), tanpa mark-up; bila data negara asal tidak andal dipakai "
-                 "rata-rata 10 negara pengekspor dengan intensitas tertinggi (Reg. 2025/2083 Annex IV titik 4.1). "
+                 "rata-rata 10 negara pengekspor dengan intensitas tertinggi (Reg. 2023/956 Annex IV titik 4.1). "
                  "Ganti dengan nilai bawaan negara asal prekursor", False)
       for s in PRECURSOR_SECTORS for k in ("dir", "indir")),
     FactorSpec(MARKUP_CODE, "Mark-up nilai bawaan prekursor (0,10 = 10%)", Decimal("0"), "fraksi",
-               "Mark-up proporsional di atas nilai bawaan (Reg. 2025/2083 Annex IV titik 4.1). "
+               "Mark-up proporsional di atas nilai bawaan (Reg. 2023/956 Annex IV titik 4.1). "
                "Ganti dengan mark-up tahun pelaporan dari Default Values Act", False),
 )
 ON_DEMAND_FACTORS = frozenset(f.code for f in PRECURSOR_DEFAULT_FACTORS)
@@ -422,8 +514,9 @@ def factor_in_use(code: str, excluded: set[str] | frozenset[str], needed: set[st
     return not cats or not all(c in excluded for c in cats)
 
 GWP_SETS: dict[str, dict[str, Decimal]] = {
-    "AR5": {"CH4": Decimal("28"), "N2O": Decimal("265")},
-    "AR6": {"CH4": Decimal("27.0"), "N2O": Decimal("273")},
+    # CF4/C2F6: PFC produksi aluminium primer (Annex I Reg. 2023/956) — IPCC AR5 WG1 Tabel 8.A.1, AR6 WG1 Tabel 7.SM.7
+    "AR5": {"CH4": Decimal("28"), "N2O": Decimal("265"), "CF4": Decimal("6630"), "C2F6": Decimal("11100")},
+    "AR6": {"CH4": Decimal("27.0"), "N2O": Decimal("273"), "CF4": Decimal("7380"), "C2F6": Decimal("12400")},
 }
 
 CH4_DENSITY_KG_M3 = Decimal("0.716")

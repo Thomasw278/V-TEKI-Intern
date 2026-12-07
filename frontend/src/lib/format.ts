@@ -100,6 +100,7 @@ export function reqStatusLabel(status: string, t: T): { label: string; tone: Ton
 /** Asal penetapan status kebutuhan. */
 export function reqSourceLabel(source: string | null | undefined, t: T): string {
   if (!source || source === "default") return t("Default katalog", "Catalogue default");
+  if (source === "sector") return t("Otomatis dari sektor produk (kode CN)", "Automatic from product sector (CN code)");
   if (source.startsWith("profile:")) return t("Profil kebutuhan", "Requirement profile");
   if (source.startsWith("exception:")) return t("Permintaan pengecualian disetujui", "Approved exception request");
   return t("Diatur superadmin", "Set by the superadmin");

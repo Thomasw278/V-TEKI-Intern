@@ -578,6 +578,41 @@ def _pdf_rules(pg) -> list[tuple[float, float, float]]:
     return out
 
 
+def _join_scripts(ws: list[Word]) -> list[Word]:
+    """Superskrip/subskrip PDF ditulis dengan huruf kecil di ketinggian lain, jadi terbaca sebagai kata terpisah:
+    "m" "3" (m³), "CO" "2" "e" (CO₂e), "N" "2" "O". Angka kecil yang menempel pada kata sebelumnya digabung
+    kembali (beserta kata yang menempel sesudahnya, mis. "/bulan"), supaya "22.109 m 3" tidak menghasilkan angka "3"."""
+    if len(ws) < 2:
+        return ws
+    ws = list(ws)
+    alive = [True] * len(ws)
+    for i, w in enumerate(ws):
+        if not re.fullmatch(r"[0-9]{1,2}[)\]]?", w.text):
+            continue
+        hw = w.y1 - w.y0
+        host = None
+        for j, a in enumerate(ws):
+            if j == i or not alive[j] or not re.search(r"[A-Za-z]$", a.text):
+                continue
+            ha = a.y1 - a.y0
+            if hw < 0.85 * ha and -0.6 <= w.x0 - a.x1 <= 1.5 and min(a.y1, w.y1) - max(a.y0, w.y0) > -0.3 * ha:
+                host = j
+                break
+        if host is None:
+            continue
+        a = ws[host]
+        text, x1 = a.text + w.text, max(a.x1, w.x1)
+        alive[i] = False
+        # kata yang menempel tepat sesudah skrip: "O" (N₂O), "e" (CO₂e), "/bulan", ")"
+        for k, c in enumerate(ws):
+            if alive[k] and k != host and -0.6 <= c.x0 - w.x1 <= 1.2 and min(a.y1, c.y1) - max(a.y0, c.y0) > 0.5 * (a.y1 - a.y0):
+                text, x1 = text + c.text, max(x1, c.x1)
+                alive[k] = False
+                break
+        ws[host] = Word(text, a.x0, a.y0, x1, a.y1, a.conf)
+    return [w for w, ok in zip(ws, alive) if ok]
+
+
 def pdf_layout(path: Path, ocr_cache_dir: Path | None = None) -> DocLayout:
     """PDF teks dibaca langsung; halaman tanpa teks (hasil scan) di-OCR per halaman.
 
@@ -602,7 +637,8 @@ def pdf_layout(path: Path, ocr_cache_dir: Path | None = None) -> DocLayout:
             words = pg.extract_words(x_tolerance=1.5, y_tolerance=2.5, keep_blank_chars=False, use_text_flow=False)
             text_chars = sum(len(w["text"]) for w in words)
             if text_chars >= 25:
-                ws = [Word(w["text"], float(w["x0"]), float(w["top"]), float(w["x1"]), float(w["bottom"])) for w in words]
+                ws = _join_scripts([Word(w["text"], float(w["x0"]), float(w["top"]), float(w["x1"]), float(w["bottom"]))
+                                    for w in words])
                 rules = _pdf_rules(pg)
                 pages.append(Page(i, "pdf", float(pg.width), float(pg.height), group_lines(ws, i, rules=rules), rules=rules))
                 continue

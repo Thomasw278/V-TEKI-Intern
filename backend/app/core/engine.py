@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 
 from .catalog import (
-    CBAM_SECTORS, GWP_SETS, KAOLIN_CN, MARKUP_CODE, annex_i_sector, country_iso, ets_country, fossil_fraction,
+    CBAM_SECTORS, GWP_SETS, INDIRECT_SECTORS, KAOLIN_CN, SECTOR_GASES, MARKUP_CODE, annex_i_sector, country_iso, ets_country, fossil_fraction,
     fuel_factor_code, normalise_cn, precursor_default_code,
 )
 
@@ -67,6 +67,36 @@ class ProductInput:
     name: str
     tonnes: Decimal
     price: Decimal = Decimal("1")
+    cn_code: str = ""
+    # 'sawit' | sektor CBAM (semen, pupuk, ...) | None — dari kode CN (catalog.product_sector)
+    sector: str | None = None
+
+
+# Faktor stoikiometri emisi proses (IPCC 2006 Vol. 3 Bab 2 Tabel 2.1; Methodology Act Annex II B.9.2)
+CARBONATE_EF = {"caco3": Decimal("0.440"), "mgco3": Decimal("0.522"), "dolomit": Decimal("0.477")}
+CARBON_FRACTION_DEFAULT = Decimal("0.85")  # perkiraan kokas/elektroda bila analisis lab belum ada
+PROCESS_LABELS = {"caco3": "Kalsinasi CaCO3", "mgco3": "Kalsinasi MgCO3", "dolomit": "Kalsinasi dolomit",
+                  "karbon": "Reduktor / elektroda karbon", "n2o": "N2O proses", "cf4": "PFC — CF4", "c2f6": "PFC — C2F6"}
+
+
+@dataclass
+class ProcessEntry:
+    kind: str            # caco3 | mgco3 | dolomit | karbon | n2o | cf4 | c2f6
+    quantity_t: Decimal  # t bahan (karbonat/reduktor) atau t gas (N2O/PFC)
+    carbon_fraction: Decimal | None = None
+    name: str = ""
+
+    def co2e(self, gwp: dict[str, Decimal]) -> tuple[Decimal, str, str]:
+        """(t CO2e, gas, uraian hitungan)."""
+        q = self.quantity_t
+        if self.kind in CARBONATE_EF:
+            ef = CARBONATE_EF[self.kind]
+            return q * ef, "CO2", f"{fmt_id(q, 1)} × {fmt_id(ef, 3)}"
+        if self.kind == "karbon":
+            c = self.carbon_fraction if self.carbon_fraction is not None else CARBON_FRACTION_DEFAULT
+            return q * c * Decimal(44) / Decimal(12), "CO2", f"{fmt_id(q, 1)} × {fmt_id(c, 2)} × 44/12"
+        gas = {"n2o": "N2O", "cf4": "CF4", "c2f6": "C2F6"}[self.kind]
+        return q * gwp[gas], gas, f"{fmt_id(q, 3)} × {fmt_id(gwp[gas])}"
 
 
 @dataclass
@@ -83,6 +113,7 @@ class ActivityData:
     wastes: list[WasteEntry] = field(default_factory=list)
     transport_tkm: Decimal = D0
     materials: list[MaterialEntry] = field(default_factory=list)
+    processes: list[ProcessEntry] = field(default_factory=list)
     products: list[ProductInput] = field(default_factory=list)
     ffb_processed_t: Decimal = D0  # info untuk validasi (rendemen, rasio POME)
     # kategori yang memakai nilai bawaan: {"pome": "alasan"}
@@ -91,7 +122,7 @@ class ActivityData:
     # Datanya tidak dihitung dan baris rumusnya dilewati (bukan diisi 0 diam-diam).
     excluded: dict[str, str] = field(default_factory=dict)
     trace: list[dict] = field(default_factory=list)
-    # data CBAM periode: {"verification": {...}, "carbon_price": {...}} (Pasal 8, 9, 10(5) Reg. 2025/2083)
+    # data CBAM periode: {"verification": {...}, "carbon_price": {...}} (Pasal 8, 9, 22, 31 Reg. 2023/956)
     cbam_info: dict = field(default_factory=dict)
 
 
@@ -306,6 +337,18 @@ def calculate(
             f"{fmt_id(act.transport_tkm)} × {fmt_id(tef, 2)} ÷ 1000", trans_t, src("transport"),
         ))
 
+    # 8b. Emisi proses industri (kalsinasi, reduktor/elektroda, N2O, PFC)
+    if not skip("proses") and act.processes:
+        vals = [(pe, *pe.co2e(gwp)) for pe in act.processes]
+        proc_t = sum((v for _, v, _, _ in vals), D0)
+        lines.append(Line(
+            "proses", "Emisi proses industri", "direct", "Scope 1",
+            "; ".join(f"{PROCESS_LABELS[pe.kind]} {fmt_id(pe.quantity_t, 1)} t" for pe in act.processes),
+            "CaCO3 0,440 · MgCO3 0,522 · dolomit 0,477 · C × 44/12 · gas × GWP",
+            "E = Σ karbonat × EF stoikiometri + Σ reduktor × C × 44/12 + Σ gas × GWP",
+            " + ".join(c for _, _, _, c in vals), proc_t, src("proses"),
+        ))
+
     # 9. Material prekursor (hulu)
     if not skip("material"):
         mat_t = sum((m.quantity_t * m.see for m in act.materials), D0)
@@ -340,17 +383,17 @@ def calculate(
 
     res = Result(gwp_set, allocation, lines, direct, indirect, upstream,
                  act.electricity_sold_mwh, allocs, bio_t, dict(act.excluded))
-    res.cbam = cbam_boundary(act, f, lines, products)
+    res.cbam = cbam_boundary(act, f, lines, products, gwp_set)
     return res
 
 
 
 
 # ---------------------------------------------------------------------------------------------
-# Batas CBAM — Reg. (EU) 2023/956 sebagaimana diubah Reg. (EU) 2025/2083; Methodology Act Annex II & III
+# Batas CBAM — Reg. (EU) 2023/956; Methodology Act Annex II & III
 # ---------------------------------------------------------------------------------------------
 # Perhitungan di atas adalah jejak karbon produk (kebun → pabrik). CBAM lebih sempit:
-#   SEE_g       = (AttrEm_g + EE_InpMat) / AL_g                     (Annex IV titik 3, diganti Reg. 2025/2083)
+#   SEE_g       = (AttrEm_g + EE_InpMat) / AL_g                     (Annex IV titik 3)
 #   SEE_g,dir   = (AttrEm_dir + Σ M_i · SEE_i,dir) / AL_g          (Eq. 57/59/60)
 #   SEE_g,indir = (AttrEm_indir + Σ M_i · SEE_i,indir) / AL_g      (Eq. 58)
 #   AttrEm_indir = Em_el,cons = E_el · EF_el                         (Eq. 56 & 35)
@@ -358,7 +401,7 @@ def calculate(
 # Aturan batas yang diterapkan:
 #   • hanya instalasi, diselaraskan dengan EU ETS (Pasal 7(7)(a)); kebun, transportasi, alat bergerak tidak termasuk
 #   • gas: CO2 untuk semua sektor; N2O hanya produksi pupuk; PFC hanya aluminium → CH4 tidak dihitung
-#   • prekursor: hanya barang Annex I yang berasal dari negara di luar EU ETS (Annex IV titik 3, recital 18);
+#   • prekursor: semua barang Annex I yang relevan bagi batas sistem (Annex IV titik 3);
 #     tanpa SEE pemasok → nilai bawaan + mark-up (Annex IV titik 4.1)
 #   • biomassa (fraksi FAME biosolar) dihitung seperti fosil kecuali memenuhi kriteria RED II
 #   • produk bersama dari satu proses dibagi menurut unit fungsional (ton), bukan nilai ekonomi
@@ -373,7 +416,7 @@ CBAM_OUTSIDE = {
     "transport": "Transportasi antarlokasi tidak termasuk batas CBAM",
 }
 
-BASIS = "Reg. (EU) 2023/956 diubah Reg. (EU) 2025/2083 · Annex IV titik 3 & 4.1 · Methodology Act Annex III"
+BASIS = "Reg. (EU) 2023/956 · Pasal 7 & Annex II, IV (titik 2, 3, 4.1, 4.3) · 1 sertifikat = 1 t CO2e (Pasal 3 angka 24)"
 
 
 def _r5(x: Decimal) -> float:
@@ -388,7 +431,8 @@ def _calcined(name: str) -> bool:
     return bool(re.search(r"kalsin|calcin|metakaolin", name or "", re.I))
 
 
-def _rounded_totals(attr_dir: Decimal, attr_indir: Decimal, prec_dir: Decimal, prec_indir: Decimal) -> dict:
+def _rounded_totals(attr_dir: Decimal, attr_indir: Decimal, prec_dir: Decimal, prec_indir: Decimal,
+                    indir_share: Decimal = Decimal(1)) -> dict:
     """Total dilaporkan dalam ton utuh. Setiap total disusun dari komponen yang sudah dibulatkan, sehingga
     angka di XML/XLSX/pernyataan selalu bisa dijumlahkan (AttrEm + prekursor = emisi tertanam; dir + indir = total).
     SEE tetap dihitung dari angka yang belum dibulatkan (maksimal 5 desimal)."""
@@ -398,8 +442,13 @@ def _rounded_totals(attr_dir: Decimal, attr_indir: Decimal, prec_dir: Decimal, p
         "attr_dir_t": a_dir, "attr_indir_t": a_indir,
         "precursor_dir_t": p_dir, "precursor_indir_t": p_indir, "precursor_t": p_dir + p_indir,
         "embedded_dir_t": a_dir + p_dir, "embedded_indir_t": a_indir + p_indir,
-        "embedded_total_t": a_dir + p_dir + a_indir + p_indir,
+        # semua produk semen/pupuk/non-Annex I → total = dir + indir; sektor lain hanya dir
+        "embedded_total_t": a_dir + p_dir + (a_indir + p_indir if indir_share >= 1 else
+                                             rnd((attr_indir + prec_indir) * indir_share)),
     }
+
+
+TBS_NAME_RE = re.compile(r"\btbs\b|tandan\s*buah\s*segar|fresh\s*fruit\s*bunch|\bffb\b", re.I)
 
 
 def precursor_plan(materials: list[MaterialEntry], f: dict[str, Decimal] | None = None) -> tuple[list[dict], set[str]]:
@@ -422,29 +471,27 @@ def precursor_plan(materials: list[MaterialEntry], f: dict[str, Decimal] | None 
                "see_dir": 0.0, "see_indir": 0.0, "emb_dir_t": 0.0, "emb_indir_t": 0.0, "reason": "", "notes": []}
         supplier_split = m.see_dir is not None or m.see_indir is not None
         see_dir, see_indir = D0, D0
-        if not cn:
+        if not cn and TBS_NAME_RE.search(m.name or ""):
+            row["status"] = "excluded"
+            row["reason"] = ("TBS kelapa sawit (HS 1207 10) bukan barang Annex I CBAM, jadi bukan prekursor. Emisi kebun "
+                             "pemasok tetap masuk jejak karbon produk bila SEE pemasok diisi.")
+        elif not cn:
             row["status"] = "unclassified"
             row["reason"] = "Kode CN kosong: belum bisa dipastikan termasuk Annex I. Dihitung konservatif dengan SEE pemasok."
         elif sector is None:
             row["status"], row["reason"] = "excluded", why
         elif sector == "listrik":
             row["status"], row["reason"] = "excluded", "Listrik dihitung sebagai emisi tidak langsung (E_el × EF_el), bukan prekursor"
-        elif cn.startswith(KAOLIN_CN) and not _calcined(m.name):
-            row["status"] = "excluded"
-            row["reason"] = ("Tanah liat kaolin yang tidak dikalsinasi dikeluarkan dari Annex I (Reg. 2025/2083 Pasal 1 "
-                             "titik 28). Tulis 'kalsinasi' di nama material bila memang dikalsinasi.")
-        elif iso := ets_country(m.country):
-            row["status"] = "excluded"
-            row["reason"] = (f"Berasal dari {iso} (EU ETS atau terhubung penuh): emisinya sudah dikenai EU ETS dan tidak "
-                             "dihitung lagi (Annex IV titik 3, recital 18)")
+        # Reg. 2023/956 (teks asli) Annex IV titik 3: semua prekursor yang relevan dihitung, apa pun negara asalnya;
+        # kode 2507 00 80 (tanah liat kaolin lain) termasuk Annex I tanpa syarat kalsinasi.
         if row["status"] == "excluded":
             # nilai pembanding (jika SEE pemasok diketahui) supaya terlihat berapa yang dikeluarkan
             ref = (d(m.see_dir) + d(m.see_indir)) if supplier_split else m.see
             row["emb_dir_t"] = float(m.quantity_t * ref)
             rows.append(row)
             continue
-        if row["status"] == "counted" and not (m.country or "").strip():
-            row["notes"].append("Negara asal kosong: dianggap di luar EU ETS (konservatif)")
+        if row["status"] == "counted" and (iso_ets := ets_country(m.country)):
+            row["notes"].append(f"Asal {iso_ets} (EU ETS): tetap dihitung menurut Annex IV titik 3 Reg. 2023/956")
         if supplier_split:
             see_dir, see_indir = d(m.see_dir), d(m.see_indir)
             row["method"] = "supplier"
@@ -521,6 +568,74 @@ def carbon_price_summary(cp: dict | None, embedded_t: Decimal) -> dict:
             "note": "Harga karbon dibayar efektif setelah dikurangi rabat/kompensasi (Pasal 9(1))."}
 
 
+# Porsi kewajiban sertifikat setelah penyesuaian alokasi gratis EU ETS (Pasal 31 Reg. 2023/956 jo. Pasal 10a(1a)
+# Direktif 2003/87/EC): 2026 2,5% … 2034 100%. Perkiraan; aturan rinci Pasal 31(2) memakai tolok ukur per barang.
+OBLIGATION_SHARE = {2026: Decimal("0.025"), 2027: Decimal("0.05"), 2028: Decimal("0.10"), 2029: Decimal("0.225"),
+                    2030: Decimal("0.485"), 2031: Decimal("0.61"), 2032: Decimal("0.735"), 2033: Decimal("0.86")}
+
+
+def obligation_share(year: int | None) -> Decimal:
+    if not year or year < 2026:
+        return D0  # masa transisi (1 Okt 2023 – 31 Des 2025): hanya pelaporan, tanpa sertifikat (Pasal 32)
+    return OBLIGATION_SHARE.get(year, Decimal(1))
+
+
+def _ceil(x: Decimal) -> int:
+    return int(x.to_integral_value(rounding="ROUND_CEILING")) if x > 0 else 0
+
+
+def certificate_summary(info: dict, embedded_t: int, paid_eur: Decimal, allocs: list[dict], mandatory: bool) -> dict:
+    """Estimasi sertifikat CBAM yang harus diserahkan importir untuk barang dari instalasi ini.
+
+    1 sertifikat = 1 t CO2e emisi tertanam (Pasal 3 angka 24). Urutan Pasal 6(2)(c): emisi tertanam → penyesuaian
+    alokasi gratis (Pasal 31) → pengurangan harga karbon yang dibayar (Pasal 9). Harga = rata-rata mingguan lelang
+    EU ETS (Pasal 21). Sertifikat dibeli & diserahkan deklaran CBAM resmi (importir), bukan oleh operator."""
+    cert = (info or {}).get("certificate") or {}
+    year = (info or {}).get("year")
+    price = d(cert["price_eur"]) if cert.get("price_eur") not in (None, "") else None
+    share_src = "manual" if cert.get("obligation_share") not in (None, "") else "schedule"
+    share = d(cert["obligation_share"]) if share_src == "manual" else obligation_share(year)
+    gross = Decimal(embedded_t)
+    adjusted = gross * share
+    reduction = (paid_eur / price) if price and price > 0 else D0
+    net = _ceil(max(adjusted - reduction, D0))
+    notes = []
+    if year and year < 2026:
+        notes.append("Masa transisi (sampai 31 Des 2025): importir hanya melapor triwulanan, belum menyerahkan "
+                     "sertifikat (Pasal 32–35).")
+    if not mandatory:
+        notes.append("Produk bukan barang Annex I: angka ini ilustrasi sukarela, bukan kewajiban.")
+    if paid_eur > 0 and not price:
+        notes.append("Isi harga sertifikat CBAM agar harga karbon yang dibayar bisa dikonversi menjadi pengurangan "
+                     "sertifikat (Pasal 9).")
+    per_product = [{
+        "code": a["code"], "name": a["name"], "tonnes": a["tonnes"],
+        "certificates_per_t": a["see_total"],                         # 1 sertifikat per t CO2e
+        "gross": int((d(a["see_total"]) * d(a["tonnes"])).quantize(Decimal(1), rounding=ROUND_HALF_UP)),
+        "adjusted": int((d(a["see_total"]) * d(a["tonnes"]) * share).quantize(Decimal(1), rounding=ROUND_HALF_UP)),
+    } for a in allocs]
+    return {
+        "unit": "1 sertifikat = 1 t CO2e (Pasal 3 angka 24)",
+        "year": year, "mandatory": mandatory,
+        "gross": int(gross),                                        # sebelum penyesuaian
+        "obligation_share": float(share), "obligation_share_source": share_src,
+        "adjusted": _ceil(adjusted),                                # setelah alokasi gratis (Pasal 31)
+        "price_reduction": float(reduction.quantize(Decimal("0.01"))),  # Pasal 9
+        "net": net,
+        "price_eur": float(price) if price is not None else None,
+        "cost_eur": _r2(Decimal(net) * price) if price else None,
+        "cost_gross_eur": _r2(gross * price) if price else None,
+        # Pasal 22(2): saldo akhir triwulan ≥ 80% emisi tertanam barang yang diimpor sejak awal tahun (perkiraan merata)
+        "quarterly_min": [_ceil(Decimal(net) * Decimal("0.8") * q / 4) for q in (1, 2, 3, 4)],
+        "per_product": per_product,
+        "deadlines": {"declaration_surrender": f"31 Mei {year + 1}" if year else None,
+                      "repurchase_request": f"30 Jun {year + 1}" if year else None,
+                      "repurchase_limit": "maks. 1/3 sertifikat yang dibeli tahun sebelumnya (Pasal 23)",
+                      "cancellation": "sertifikat tersisa dari tahun sebelum tahun lalu dibatalkan tiap 1 Juli (Pasal 24)"},
+        "notes": notes,
+    }
+
+
 def verification_summary(v: dict | None) -> dict:
     """Status verifikasi data aktual (Pasal 8(1)). Lengkap = nama verifikator + nomor akreditasi + tanggal laporan."""
     v = v or {}
@@ -530,7 +645,8 @@ def verification_summary(v: dict | None) -> dict:
     return {"status": "verified" if verified else "unverified", **fields, "verified": verified}
 
 
-def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], products: list[ProductInput]) -> dict:
+def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], products: list[ProductInput],
+                  gwp_set: str = "AR5") -> dict:
     """Emisi tertanam menurut batas CBAM, dilaporkan berdampingan dengan jejak karbon produk."""
     out: list[dict] = []
     calc_lines: list[dict] = []
@@ -560,9 +676,31 @@ def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], p
         })
     mob_t = sum((fe.volume_l * fossil_fraction(fe.fuel_type) * ef_of(fe.fuel_type) / THOUSAND for fe in mob), D0)
     if mob:
-        out.append({"key": "bbm_mobile", "name": "BBM alat bergerak, kendaraan & sumber di kebun", "value_t": float(mob_t),
-                    "reason": "Alat bergerak dan sumber di luar pabrik (kebun) tidak termasuk batas sistem instalasi CBAM"})
+        out.append({"key": "bbm_mobile", "name": "BBM alat bergerak, kendaraan & sumber di luar instalasi", "value_t": float(mob_t),
+                    "reason": "Alat bergerak (kendaraan, alat berat tambang) dan sumber di luar pabrik (mis. kebun) tidak termasuk batas sistem instalasi CBAM"})
     bio_stat = sum((fe.volume_l * (Decimal(1) - fossil_fraction(fe.fuel_type)) * ef_of(fe.fuel_type) / THOUSAND for fe in stat), D0)
+
+    # Emisi proses: CO2 selalu masuk; N2O hanya bila ada produk pupuk, PFC hanya bila ada produk aluminium
+    gwp = GWP_SETS.get(gwp_set, GWP_SETS["AR5"])
+    sectors = {p.sector for p in products if p.sector}
+    proc_em = D0
+    if "proses" not in act.excluded and act.processes:
+        pparts = []
+        for pe in act.processes:
+            v, gas, calc = pe.co2e(gwp)
+            allowed = gas == "CO2" or any(gas in SECTOR_GASES.get(s, ()) for s in sectors)
+            if allowed:
+                proc_em += v
+                pparts.append(calc)
+            else:
+                out.append({"key": f"proses_{pe.kind}", "name": PROCESS_LABELS[pe.kind], "value_t": float(v),
+                            "reason": f"{gas} hanya dihitung CBAM untuk " +
+                                      ("produksi pupuk" if gas == "N2O" else "produksi aluminium")})
+        calc_lines.append({
+            "key": "dir_process", "name": "Emisi proses (kalsinasi, reduktor, N₂O, PFC)", "kind": "direct",
+            "formula": f"Em = Σ AD × EF proses (Methodology Act Annex II B.9.2) · GWP {gwp_set}",
+            "calc": " + ".join(pparts) or "0", "value_t": float(proc_em),
+        })
 
     # AttrEm_indir = E_el × EF_el (Eq. 56 & 35)
     indir = D0
@@ -578,7 +716,7 @@ def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], p
             "calc": f"{fmt_id(act.electricity_purchased_mwh, 1)} MWh × {fmt_id(grid, 3)}", "value_t": float(indir),
         })
 
-    # EE_InpMat = Σ M_i × SEE_i — hanya prekursor Annex I dari negara di luar EU ETS (Annex IV titik 3, diganti 2025/2083)
+    # EE_InpMat = Σ M_i × SEE_i — hanya prekursor Annex I dari negara di luar EU ETS (Annex IV titik 3 Reg. 2023/956)
     plan: list[dict] = []
     prec_dir, prec_indir = D0, D0
     if "material" not in act.excluded and act.materials:
@@ -588,7 +726,7 @@ def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], p
         prec_indir = sum((d(p["emb_indir_t"]) for p in inside), D0)
         calc_lines.append({
             "key": "prec_dir", "name": "Prekursor — langsung (EE_InpMat,dir)", "kind": "precursor",
-            "formula": "Σ M_i × SEE_i,dir (Eq. 60) · hanya barang Annex I asal non-EU ETS",
+            "formula": "Σ M_i × SEE_i,dir (Eq. 60) · hanya barang Annex I (prekursor relevan)",
             "calc": " + ".join(f"{fmt_id(d(p['quantity_t']), 1)} × {fmt_id(d(p['see_dir']), 3)}" for p in inside) or "0",
             "value_t": float(prec_dir),
         })
@@ -616,10 +754,20 @@ def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], p
         if ln.key in CBAM_OUTSIDE and ln.value_t > 0:
             out.append({"key": ln.key, "name": ln.name, "value_t": float(ln.value_t), "reason": CBAM_OUTSIDE[ln.key]})
 
-    attr_dir = dir_em
+    attr_dir = dir_em + proc_em
     ee_dir = attr_dir + prec_dir
     ee_indir = indir + prec_indir
-    ee_total = ee_dir + ee_indir
+    # Emisi tidak langsung hanya masuk SEE semen & pupuk. Barang Annex I sektor lain tetap melaporkannya sebagai
+    # informasi, tetapi tidak dijumlahkan. Produk bukan Annex I (sawit, sukarela) tetap memakai SEE penuh.
+    counts_indir = lambda p: p.sector in INDIRECT_SECTORS or p.sector not in CBAM_SECTORS  # noqa: E731
+    al_all = sum((p.tonnes for p in products), D0)
+    indir_share = (sum((p.tonnes for p in products if counts_indir(p)), D0) / al_all) if al_all > 0 else Decimal(1)
+    ee_total = ee_dir + ee_indir * indir_share
+    if indir_share < 1 and ee_indir > 0:
+        names = sorted({CBAM_SECTORS[p.sector] for p in products if not counts_indir(p)})
+        warnings.append(f"Emisi tidak langsung ({fmt_id(ee_indir, 1)} t) tidak dijumlahkan ke SEE barang sektor "
+                        f"{', '.join(names)} — hanya semen dan pupuk yang memasukkan emisi tidak langsung. "
+                        "Nilainya tetap dilaporkan sebagai informasi.")
 
     info = act.cbam_info or {}
     cp = carbon_price_summary(info.get("carbon_price"), ee_total)
@@ -631,15 +779,44 @@ def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], p
     allocs = []
     for p in products:
         share = p.tonnes / al if al > 0 else D0  # unit fungsional = ton produk (Annex III A.2)
+        see_dir, see_indir = ee_dir * share / p.tonnes, ee_indir * share / p.tonnes
         allocs.append({"code": p.code, "name": p.name, "tonnes": float(p.tonnes), "share": _r5(share),
-                       "see_dir": _r5(ee_dir * share / p.tonnes), "see_indir": _r5(ee_indir * share / p.tonnes),
-                       "see_total": _r5(ee_total * share / p.tonnes),
+                       "cn_code": p.cn_code, "sector": p.sector, "indirect_counted": counts_indir(p),
+                       "see_dir": _r5(see_dir), "see_indir": _r5(see_indir),
+                       "see_total": _r5(see_dir + (see_indir if counts_indir(p) else D0)),
                        "carbon_price_eur_per_t": _r2(paid_total * share / p.tonnes)})
+
+    # Barang listrik (CN 2716 00 00): Annex IV titik 5 — emisi tertanam = emisi langsung pembangkitan per MWh,
+    # tanpa emisi tidak langsung & tanpa prekursor; nilai bawaan = faktor emisi CO2 negara/wilayah asal.
+    for a in allocs:
+        a["unit"] = "MWh" if a["sector"] == "listrik" else "t"
+    if any(p.sector == "listrik" for p in products):
+        warnings.append("Barang listrik (CN 2716): isi 'ton' produk dengan MWh listrik yang diekspor. Emisi tertanam = "
+                        "emisi langsung pembangkitan per MWh (Annex IV titik 5 Reg. 2023/956); tidak ada emisi tidak "
+                        "langsung maupun prekursor. Data aktual hanya boleh dipakai bila ada perjanjian jual-beli listrik "
+                        "langsung dengan pembangkit dan kapasitas interkoneksi yang ditetapkan; selain itu pakai nilai "
+                        "bawaan faktor emisi jaringan negara asal.")
+    annex = [p for p in products if p.sector in CBAM_SECTORS]
+    other = [p for p in products if p.sector not in CBAM_SECTORS]
+    if annex and not other:
+        scope = {"status": "mandatory", "note": "Semua produk termasuk barang Annex I Reg. 2023/956: hasil ini dipakai "
+                 "importir UE untuk deklarasi CBAM."}
+    elif annex:
+        scope = {"status": "mixed", "note": f"Hanya {', '.join(p.code for p in annex)} yang termasuk barang Annex I. "
+                 f"{', '.join(p.code for p in other)} bukan barang Annex I: angkanya simulasi/kesiapan, bukan kewajiban."}
+    else:
+        scope = {"status": "simulation", "note": "SIMULASI — produk (mis. CPO/PKO, HS 1511/1513) bukan barang Annex I "
+                 "Reg. 2023/956, sehingga saat ini tidak dikenai CBAM. Perhitungan memakai metode Annex IV sebagai "
+                 "latihan kesiapan bila cakupan CBAM diperluas atau diminta pembeli."}
+    for a in allocs:
+        a["annex_i"] = a["sector"] in CBAM_SECTORS
 
     methods = {m: sum(1 for p in plan if p["method"] == m) for m in ("supplier", "supplier_total", "default")}
     return {
+        "scope": scope,
         "basis": BASIS,
-        **_rounded_totals(attr_dir, indir, prec_dir, prec_indir),
+        **_rounded_totals(attr_dir, indir, prec_dir, prec_indir, indir_share),
+        "process_t": float(proc_em), "indirect_share_counted": _r5(indir_share),
         "activity_level_t": float(al), "biomass_not_zero_rated_t": float(bio_stat),
         "lines": calc_lines, "outside": out, "allocations": allocs, "allocation": "mass", "warnings": warnings,
         "precursors": plan,
@@ -651,4 +828,7 @@ def cbam_boundary(act: ActivityData, f: dict[str, Decimal], lines: list[Line], p
         "precursor_methods": methods,
         "verification": ver,
         "carbon_price": {k: v for k, v in cp.items() if k != "warnings"},
+        "certificates": certificate_summary(info, _rounded_totals(attr_dir, indir, prec_dir, prec_indir, indir_share)
+                                            ["embedded_total_t"], paid_total, allocs,
+                                            any(p.sector in CBAM_SECTORS for p in products)),
     }

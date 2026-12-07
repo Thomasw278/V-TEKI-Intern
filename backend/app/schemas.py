@@ -1,6 +1,7 @@
 """Skema request/response (Pydantic v2)."""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
@@ -23,7 +24,7 @@ class FacilityIn(BaseModel):
     capacity_tph: Decimal | None = Field(default=None, ge=0)
     soil_type: Literal["mineral", "gambut", "campuran"] | None = None
     address: str | None = None
-    # Pasal 10(2)(b) Reg. 2025/2083: koordinat lintang & bujur, 6 desimal
+    # Pasal 10(2)(b) Reg. 2023/956: koordinat lintang & bujur, 6 desimal
     latitude: Decimal | None = Field(default=None, ge=-90, le=90)
     longitude: Decimal | None = Field(default=None, ge=-180, le=180)
 
@@ -43,6 +44,20 @@ class ProductIn(BaseModel):
     cn_code: str | None = Field(default=None, max_length=20)
     price_per_kg: Decimal = Field(default=Decimal("1"), gt=0)
 
+    @field_validator("cn_code")
+    @classmethod
+    def cn(cls, v: str | None) -> str | None:
+        """Kode CN/HS: 4–10 digit, boleh dipisah spasi/titik (mis. '7208 51 20', '1511.10'). Kosong = belum diisi."""
+        v = (v or "").strip()
+        if not v:
+            return None
+        if not re.fullmatch(r"[0-9][0-9 .]*", v):
+            raise ValueError("Kode CN hanya berisi angka, spasi, atau titik (mis. 7208 51 20)")
+        digits = re.sub(r"\D", "", v)
+        if not 4 <= len(digits) <= 10:
+            raise ValueError("Kode CN harus 4–10 digit (HS 6 digit atau CN 8 digit)")
+        return v
+
     @field_validator("code")
     @classmethod
     def upper(cls, v: str) -> str:
@@ -51,6 +66,11 @@ class ProductIn(BaseModel):
 
 class ProductOut(ProductIn, ORM):
     id: int
+
+    @field_validator("cn_code")
+    @classmethod
+    def cn(cls, v: str | None) -> str | None:  # data lama tidak divalidasi ulang saat dibaca
+        return v
 
 
 class CompanyIn(BaseModel):
@@ -104,6 +124,22 @@ class UserOut(ORM):
     role: str
     is_active: bool
     company_id: int | None = None
+    avatar: str | None = None
+
+
+AVATAR_RE = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+
+
+class AvatarIn(BaseModel):
+    """Foto profil: data URL PNG/JPEG/WebP, sudah diperkecil di browser."""
+    image: str = Field(max_length=65000)
+
+    @field_validator("image")
+    @classmethod
+    def _check(cls, v: str) -> str:
+        if not AVATAR_RE.match(v):
+            raise ValueError("Format foto harus PNG, JPEG, atau WebP")
+        return v
 
 
 class PasswordChange(BaseModel):
@@ -234,7 +270,7 @@ class FactorUpdate(BaseModel):
 
 
 class PrecursorDefaultIn(BaseModel):
-    """Nilai bawaan prekursor untuk satu negara asal (Reg. 2025/2083 Annex IV titik 4.1), dari Default Values Act."""
+    """Nilai bawaan prekursor untuk satu negara asal (Reg. 2023/956 Annex IV titik 4.1), dari Default Values Act."""
     sector: Literal["besi_baja", "aluminium", "semen", "pupuk", "hidrogen"]
     country: str = Field(min_length=2, max_length=60)   # kode ISO 2 huruf atau nama negara
     value_dir: Decimal = Field(ge=0, le=100)
@@ -331,7 +367,7 @@ class AdminPatch(BaseModel):
     password: str | None = Field(default=None, min_length=8, max_length=128)
 
 
-# ------------------------------------------------------------------ data CBAM periode (Reg. 2025/2083)
+# ------------------------------------------------------------------ data CBAM periode (Reg. 2023/956)
 class CbamVerificationIn(BaseModel):
     """Hasil verifikasi data aktual oleh verifikator terakreditasi (Pasal 8(1), 18)."""
     status: Literal["unverified", "verified"] = "unverified"
@@ -365,6 +401,14 @@ class CarbonPriceIn(BaseModel):
     entries: list[CarbonPriceEntryIn] = Field(default_factory=list, max_length=20)
 
 
+class CertificateParamsIn(BaseModel):
+    """Parameter estimasi sertifikat CBAM. 1 sertifikat = 1 t CO2e (Pasal 3 angka 24)."""
+    price_eur: Decimal | None = Field(default=None, ge=0, le=1000)  # harga sertifikat EUR/sertifikat (Pasal 21)
+    # porsi kewajiban setelah penyesuaian alokasi gratis EU ETS (Pasal 31); kosong = jadwal bawaan per tahun
+    obligation_share: Decimal | None = Field(default=None, ge=0, le=1)
+
+
 class CbamInfoIn(BaseModel):
     verification: CbamVerificationIn
     carbon_price: CarbonPriceIn
+    certificate: CertificateParamsIn = Field(default_factory=CertificateParamsIn)

@@ -3,10 +3,10 @@
 import { Badge } from "@/components/ui";
 import { num } from "@/lib/format";
 import { useT } from "@/lib/i18n";
-import type { CbamPrecursor, CbamResult } from "@/lib/types";
+import type { CbamCertificates, CbamPrecursor, CbamResult } from "@/lib/types";
 
 /**
- * Emisi tertanam menurut batas CBAM (Reg. (EU) 2023/956 diubah Reg. (EU) 2025/2083; Methodology Act Annex III).
+ * Emisi tertanam menurut batas CBAM (Reg. (EU) 2023/956; Methodology Act Annex III).
  * Ditampilkan berdampingan dengan jejak karbon produk agar terlihat apa yang masuk dan tidak masuk cakupan CBAM.
  */
 export function CbamPanel({ cbam, footprint }: { cbam: CbamResult; footprint: number }) {
@@ -16,13 +16,24 @@ export function CbamPanel({ cbam, footprint }: { cbam: CbamResult; footprint: nu
     <section className="panel cb-panel" id="batas-cbam" aria-label={t("Batas CBAM", "CBAM boundary")}>
       <div className="db-phead">
         <div>
-          <span className="db-k">Reg. (EU) 2023/956 · 2025/2083 · Annex IV</span>
+          <span className="db-k">Reg. (EU) 2023/956 · Annex IV</span>
           <h2>{t("Emisi tertanam menurut batas CBAM", "Embedded emissions within the CBAM boundary")}</h2>
-          <p className="cb-sub">{t("Hanya instalasi (pabrik), hanya CO₂, GWP AR5, produk bersama dibagi menurut massa. Dilaporkan berdampingan dengan jejak karbon produk di atas.",
-            "Installation only, CO₂ only, AR5 GWP, co-products split by mass. Reported alongside the product footprint above.")}</p>
+          <p className="cb-sub">{t("Hanya instalasi (pabrik). Gas sesuai sektor: CO₂, ditambah N₂O untuk pupuk dan PFC untuk aluminium. Produk bersama dibagi menurut massa. Dilaporkan berdampingan dengan jejak karbon produk di atas.",
+            "Installation only. Gases by sector: CO₂, plus N₂O for fertilisers and PFCs for aluminium. Co-products split by mass. Reported alongside the product footprint above.")}</p>
         </div>
         <div className="cb-total"><b>{num(cbam.embedded_total_t)}</b><span>t CO₂e · {num(footprint > 0 ? (cbam.embedded_total_t / footprint) * 100 : 0, 1)}% {t("dari jejak karbon", "of the footprint")}</span></div>
       </div>
+
+      {cbam.scope && (
+        <div className={`cb-scope ${cbam.scope.status}`} role="note">
+          <Badge tone={cbam.scope.status === "mandatory" ? "ok" : "warn"} pip>
+            {cbam.scope.status === "mandatory" ? t("Wajib CBAM · barang Annex I", "CBAM applies · Annex I goods")
+              : cbam.scope.status === "mixed" ? t("Sebagian produk wajib CBAM", "CBAM applies to some products")
+              : t("Simulasi · bukan barang Annex I", "Simulation · not Annex I goods")}
+          </Badge>
+          <span>{cbam.scope.note}</span>
+        </div>
+      )}
 
       <div className="cb-plain">
         <p>{t("Menurut aturan CBAM, ", "Under the CBAM rules, ")}
@@ -57,6 +68,8 @@ export function CbamPanel({ cbam, footprint }: { cbam: CbamResult; footprint: nu
               `${cbam.precursor_methods.supplier + cbam.precursor_methods.supplier_total} supplier SEE · ${cbam.precursor_methods.default} default`)}</span></span>}
         </div>
       )}
+
+      {cbam.certificates && <CertificateBlock c={cbam.certificates} />}
 
       <div className="table-wrap" style={{ marginTop: 4 }}>
         <table className="table cards">
@@ -181,6 +194,52 @@ function PrecursorTable({ rows }: { rows: CbamPrecursor[] }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+/** Estimasi sertifikat CBAM: 1 sertifikat = 1 t CO₂e (Pasal 3 angka 24); urutan Pasal 6(2)(c). */
+function CertificateBlock({ c }: { c: CbamCertificates }) {
+  const t = useT();
+  const pct = (x: number) => `${num(x * 100, x < 0.1 ? 1 : 0)}%`;
+  return (
+    <div className="cert-box" aria-label={t("Sertifikat CBAM", "CBAM certificates")}>
+      <div className="cert-head">
+        <div>
+          <b>{t("Sertifikat CBAM", "CBAM certificates")}</b>
+          <span className="tiny muted"> · {t("1 sertifikat = 1 t CO₂e (Pasal 3 angka 24)", "1 certificate = 1 t CO₂e (Art. 3(24))")}</span>
+        </div>
+        <Badge tone={c.mandatory ? "info" : "neutral"}>{c.mandatory ? t("Wajib bagi importir", "Mandatory for importers") : t("Ilustrasi sukarela", "Voluntary illustration")}</Badge>
+      </div>
+      <div className="cert-steps">
+        <div><small>{t("Emisi tertanam", "Embedded emissions")}</small><b className="mono">{num(c.gross)}</b><span className="tiny muted">{t("sertifikat", "certificates")}</span></div>
+        <span aria-hidden="true">×</span>
+        <div><small>{t("Porsi kewajiban · Pasal 31", "Obligation share · Art. 31")}</small><b className="mono">{pct(c.obligation_share)}</b>
+          <span className="tiny muted">{c.obligation_share_source === "manual" ? t("diisi manual", "manual") : t(`jadwal ${c.year ?? ""}`, `${c.year ?? ""} schedule`)}</span></div>
+        <span aria-hidden="true">−</span>
+        <div><small>{t("Harga karbon dibayar · Pasal 9", "Carbon price paid · Art. 9")}</small><b className="mono">{num(c.price_reduction, 2)}</b><span className="tiny muted">{t("sertifikat", "certificates")}</span></div>
+        <span aria-hidden="true">=</span>
+        <div className="cert-net"><small>{t("Diserahkan importir", "To surrender")}</small><b className="mono">{num(c.net)}</b>
+          <span className="tiny muted">{c.cost_eur != null ? `≈ EUR ${num(c.cost_eur, 0)}` : t("isi harga sertifikat", "set certificate price")}</span></div>
+      </div>
+      <div className="table-wrap">
+        <table className="table cards">
+          <thead><tr><th>{t("Produk", "Product")}</th><th className="num">{t("Sertifikat per t produk", "Certificates per t product")}</th><th className="num">{t("Total (sebelum penyesuaian)", "Total (before adjustment)")}</th><th className="num">{t("Setelah Pasal 31", "After Art. 31")}</th></tr></thead>
+          <tbody>{c.per_product.map((p) => (
+            <tr key={p.code}><td className="primary"><b>{p.code}</b> <span className="tiny muted">{p.name}</span></td>
+              <td className="num mono" data-label={t("Sertifikat per t", "Certificates per t")}>{num(p.certificates_per_t, 5)}</td>
+              <td className="num mono" data-label={t("Total", "Total")}>{num(p.gross)}</td>
+              <td className="num mono" data-label={t("Setelah Pasal 31", "After Art. 31")}>{num(p.adjusted)}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <ul className="cert-notes tiny muted">
+        {c.deadlines.declaration_surrender && <li>{t(`Deklarasi & penyerahan: paling lambat ${c.deadlines.declaration_surrender} (Pasal 6, 22).`, `Declaration & surrender: by ${c.deadlines.declaration_surrender} (Art. 6, 22).`)}</li>}
+        <li>{t(`Saldo minimum akhir triwulan (80%, Pasal 22(2)): ${c.quarterly_min.map((q) => num(q)).join(" · ")}`, `Minimum end-of-quarter balance (80%, Art. 22(2)): ${c.quarterly_min.map((q) => num(q)).join(" · ")}`)}</li>
+        <li>{t(`Pembelian kembali ${c.deadlines.repurchase_limit}; ${c.deadlines.cancellation}.`, `Repurchase ${c.deadlines.repurchase_limit}; ${c.deadlines.cancellation}.`)}</li>
+        <li>{t("Sertifikat dibeli dan diserahkan deklaran CBAM resmi (importir di UE). Angka ini estimasi untuk dibagikan ke importir.", "Certificates are bought and surrendered by the authorised CBAM declarant (EU importer). This is an estimate to share with importers.")}</li>
+        {c.notes.map((n) => <li key={n}>{n}</li>)}
+      </ul>
     </div>
   );
 }

@@ -1,4 +1,5 @@
-/** Hasil kalkulasi contoh (dihasilkan oleh mesin hitung backend dari dokumen demo) untuk halaman depan. */
+/** Hasil kalkulasi contoh untuk halaman depan: pabrik baja (HRC + wire rod), dihasilkan oleh mesin hitung backend
+ * dari dokumen demo — listrik, BBM, emisi proses (reduktor kokas, elektroda), prekursor pig iron, transport, limbah. */
 import type { Allocation, CalcLine } from "./types";
 
 export const SAMPLE_LINES: CalcLine[] = [
@@ -7,11 +8,11 @@ export const SAMPLE_LINES: CalcLine[] = [
   "name": "BBM fosil",
   "group": "direct",
   "scope": "Scope 1",
-  "activity": "1.533.400 L",
+  "activity": "650.000 L",
   "factor": "EF per jenis BBM × fraksi fosil",
   "formula": "E = Σ volume × fraksi fosil × EF ÷ 1000",
-  "calc": "1.533.400 L × 0,60 × 2,68 ÷ 1000",
-  "value_t": 2465.7,
+  "calc": "650.000 L × 0,60 × 2,68 ÷ 1000",
+  "value_t": 1045.2,
   "source": "document"
  },
  {
@@ -19,59 +20,11 @@ export const SAMPLE_LINES: CalcLine[] = [
   "name": "Listrik dibeli",
   "group": "indirect",
   "scope": "Scope 2",
-  "activity": "2.400,0 MWh",
+  "activity": "38.000,0 MWh",
   "factor": "0,870 t CO2/MWh",
   "formula": "E = MWh dibeli × EF jaringan",
-  "calc": "2.400,0 × 0,870",
-  "value_t": 2088.0,
-  "source": "document"
- },
- {
-  "key": "pupuk_n2o",
-  "name": "Pupuk — N2O",
-  "group": "direct",
-  "scope": "Scope 1",
-  "activity": "1.450,0 t N",
-  "factor": "EF1 0,010 · GWP 265",
-  "formula": "E = N × EF1 × 44/28 × GWP N2O",
-  "calc": "1.450,0 × 0,010 × 44/28 × 265",
-  "value_t": 6038.2,
-  "source": "document"
- },
- {
-  "key": "pupuk_urea",
-  "name": "Pupuk — urea CO2",
-  "group": "direct",
-  "scope": "Scope 1",
-  "activity": "1.800,0 t urea",
-  "factor": "0,20 t C/t",
-  "formula": "E = massa urea × 0,20 × 44/12",
-  "calc": "1.800,0 × 0,20 × 44/12",
-  "value_t": 1320.0,
-  "source": "document"
- },
- {
-  "key": "pome",
-  "name": "Limbah cair (POME) — CH4",
-  "group": "direct",
-  "scope": "Scope 1",
-  "activity": "72.000 m3 · ΔCOD 45,0 kg/m3",
-  "factor": "Bo 0,25 · MCF 0,80 · GWP 28",
-  "formula": "E = (volume × ΔCOD × Bo × MCF ÷ 1000 − CH4 tertangkap) × GWP CH4",
-  "calc": "(72.000 × 45,0 × 0,25 × 0,80 ÷ 1000 − 0,0) × 28",
-  "value_t": 18144.0,
-  "source": "default"
- },
- {
-  "key": "lahan",
-  "name": "Lahan gambut",
-  "group": "direct",
-  "scope": "Scope 1",
-  "activity": "0,0 ha gambut",
-  "factor": "40,3 t CO2/ha",
-  "formula": "E = luas gambut × EF gambut",
-  "calc": "0,0 × 40,3",
-  "value_t": 0.0,
+  "calc": "38.000,0 × 0,870",
+  "value_t": 33060.0,
   "source": "document"
  },
  {
@@ -79,11 +32,11 @@ export const SAMPLE_LINES: CalcLine[] = [
   "name": "Limbah padat & B3",
   "group": "direct",
   "scope": "Scope 1/3",
-  "activity": "18,0 t",
+  "activity": "900,0 t",
   "factor": "0,65 t CO2e/t",
   "formula": "E = massa × EF metode olah",
-  "calc": "18,0 × 0,65",
-  "value_t": 11.7,
+  "calc": "900,0 × 0,65",
+  "value_t": 585.0,
   "source": "document"
  },
  {
@@ -91,11 +44,23 @@ export const SAMPLE_LINES: CalcLine[] = [
   "name": "Transportasi",
   "group": "upstream",
   "scope": "Hulu",
-  "activity": "3.000.000 t-km",
+  "activity": "19.200.000 t-km",
   "factor": "0,10 kg/t-km",
   "formula": "E = muatan × jarak × EF moda ÷ 1000",
-  "calc": "3.000.000 × 0,10 ÷ 1000",
-  "value_t": 300.0,
+  "calc": "19.200.000 × 0,10 ÷ 1000",
+  "value_t": 1920.0,
+  "source": "document"
+ },
+ {
+  "key": "proses",
+  "name": "Emisi proses industri",
+  "group": "direct",
+  "scope": "Scope 1",
+  "activity": "Reduktor / elektroda karbon 52.000,0 t; Reduktor / elektroda karbon 400,0 t",
+  "factor": "CaCO3 0,440 · MgCO3 0,522 · dolomit 0,477 · C × 44/12 · gas × GWP",
+  "formula": "E = Σ karbonat × EF stoikiometri + Σ reduktor × C × 44/12 + Σ gas × GWP",
+  "calc": "52.000,0 × 0,86 × 44/12 + 400,0 × 0,99 × 44/12",
+  "value_t": 165425.3,
   "source": "document"
  },
  {
@@ -106,38 +71,41 @@ export const SAMPLE_LINES: CalcLine[] = [
   "activity": "1 baris material",
   "factor": "SEE pemasok",
   "formula": "E = Σ massa material × SEE material",
-  "calc": "410,0 × 1,000",
-  "value_t": 410.0,
+  "calc": "30.000,0 × 1,900",
+  "value_t": 57000.0,
   "source": "document"
  }
 ];
 
 export const SAMPLE_ALLOCATIONS: Allocation[] = [
  {
-  "code": "CPO",
-  "name": "Crude palm oil",
-  "tonnes": 26400.0,
-  "price": 12000.0,
-  "share": 0.863309,
-  "see_direct": 0.938183,
-  "see_indirect": 0.06828,
-  "see_total": 1.006462
+  "code": "HRC",
+  "name": "Hot rolled coil",
+  "tonnes": 120000.0,
+  "price": 9.0,
+  "share": 0.75,
+  "see_direct": 1.412347,
+  "see_indirect": 0.206625,
+  "see_total": 1.618972
  },
  {
-  "code": "PKO",
-  "name": "Palm kernel oil",
-  "tonnes": 2640.0,
-  "price": 19000.0,
-  "share": 0.136691,
-  "see_direct": 1.485456,
-  "see_indirect": 0.10811,
-  "see_total": 1.593566
+  "code": "WR",
+  "name": "Wire rod",
+  "tonnes": 40000.0,
+  "price": 8.5,
+  "share": 0.25,
+  "see_direct": 1.412347,
+  "see_indirect": 0.206625,
+  "see_total": 1.618972
  }
 ];
 
+/** SEE menurut batas CBAM (tanpa emisi tidak langsung untuk baja, Annex II) — dipakai di kartu ringkas halaman depan. */
+export const SAMPLE_CBAM_SEE = 1.40105;
+
 const NAME_EN: Record<string, string> = {
-  bbm: "Fossil fuel", listrik: "Purchased electricity", pupuk_n2o: "Fertiliser — N2O", pupuk_urea: "Fertiliser — urea CO2",
-  pome: "Wastewater (POME) — CH4", lahan: "Peat land", b3: "Solid & hazardous waste", transport: "Transport", material: "Precursor materials",
+  bbm: "Fossil fuel", listrik: "Purchased electricity", proses: "Industrial process emissions", b3: "Solid & hazardous waste",
+  transport: "Transport", material: "Precursor materials",
 };
 
 /** Baris contoh dengan nama komponen sesuai bahasa. */

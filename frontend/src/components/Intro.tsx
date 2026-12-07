@@ -151,8 +151,8 @@ function buildScenes(t: T): Scene[] {
     {
       key: "docs", dur: 4000, kicker: t("Datanya sudah ada", "The data exists"),
       title: <>{t("Jawabannya ada di dokumen", "The answer is in documents")} <em>{t("yang sudah Anda punya.", "you already have.")}</em></>,
-      body: t("Tagihan listrik, faktur BBM, rekap pupuk, laporan produksi, dan laporan limbah. Tidak perlu formulir baru.",
-        "Electricity bills, fuel invoices, fertiliser summaries, production and waste reports. No new forms."),
+      body: t("Tagihan listrik, faktur BBM, neraca bahan proses, laporan produksi, dan sertifikat prekursor. Tidak perlu formulir baru.",
+        "Electricity bills, fuel invoices, process mass balances, production reports and precursor certificates. No new forms."),
       visual: <DocsVisual t={t} />,
     },
     {
@@ -171,7 +171,7 @@ function buildScenes(t: T): Scene[] {
     },
     {
       key: "calc", dur: 4600, kicker: t("Dihitung per produk", "Calculated per product"),
-      title: <>{t("Dari liter dan kWh", "From litres and kWh")} <em>{t("ke setiap ton CPO dan PKO.", "to every tonne of CPO and PKO.")}</em></>,
+      title: <>{t("Dari liter dan kWh", "From litres and kWh")} <em>{t("ke setiap ton baja, semen, aluminium, atau pupuk.", "to every tonne of steel, cement, aluminium or fertiliser.")}</em></>,
       body: t("Data aktivitas × faktor emisi × GWP, dibagi ke produk. Batas CBAM dihitung berdampingan.",
         "Activity data × emission factor × GWP, allocated to products. The CBAM boundary is calculated alongside."),
       visual: <CalcVisual t={t} />,
@@ -207,7 +207,7 @@ function RouteVisual({ t }: { t: T }) {
         <circle r="7" className="pv-ship"><animateMotion dur="2.6s" begin="0.5s" fill="freeze" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines=".4 0 .2 1"><mpath href="#pv-path" /></animateMotion></circle>
         <circle cx="90" cy="230" r="6" className="pv-node" /><circle cx="430" cy="92" r="6" className="pv-node" />
       </svg>
-      <span className="pv-chip a"><b>Indonesia</b>{t("CPO · PKO", "CPO · PKO")}</span>
+      <span className="pv-chip a"><b>Indonesia</b>{t("Baja · Semen · Aluminium", "Steel · Cement · Aluminium")}</span>
       <span className="pv-chip b"><b>{t("Uni Eropa", "European Union")}</b>{t("Importir", "Importer")}</span>
       <span className="pv-ask">? t CO₂e / t</span>
     </div>
@@ -218,8 +218,8 @@ function DocsVisual({ t }: { t: T }) {
   const docs = [
     [t("Tagihan listrik PLN", "PLN electricity bill"), t("198.400 kWh", "198,400 kWh")],
     [t("Faktur BBM", "Fuel invoice"), t("41.200 L", "41,200 L")],
-    [t("Rekap pupuk", "Fertiliser summary"), t("1.218 t N", "1,218 t N")],
-    [t("Laporan POME", "POME report"), t("76.800 m³", "76,800 m³")],
+    [t("Neraca bahan proses", "Process mass balance"), t("52.000 t kokas", "52,000 t coke")],
+    [t("Sertifikat prekursor", "Precursor certificate"), t("SEE 1,90", "SEE 1.90")],
   ];
   return (
     <div className="pv-docs">
@@ -239,7 +239,7 @@ function ReadVisual({ t }: { t: T }) {
   const fields = [
     [t("Volume BBM", "Fuel volume"), t("41.200 L", "41,200 L"), "98%"],
     [t("kWh dibeli", "kWh purchased"), t("2.424.000", "2,424,000"), "97%"],
-    [t("TBS diolah", "FFB processed"), t("128.000 t", "128,000 t"), "99%"],
+    [t("Produksi HRC", "HRC output"), t("120.000 t", "120,000 t"), "99%"],
   ];
   return (
     <div className="pv-read">
@@ -298,10 +298,10 @@ function useCount(target: number, delay: number, ms = 1100) {
 }
 
 function CalcVisual({ t }: { t: T }) {
-  const cpo = useCount(0.961, 1500);
-  const pko = useCount(1.338, 1700);
+  const hrc = useCount(1.401, 1500);
+  const cem = useCount(0.866, 1700);
   const fmt = (x: number) => x.toLocaleString(t("id-ID", "en-US"), { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-  const bars = [[t("POME — CH₄", "POME — CH₄"), 100, "d"], [t("Pupuk — N₂O", "Fertiliser — N₂O"), 25, "d"], [t("Listrik", "Electricity"), 10.4, "i"], [t("Urea", "Urea"), 6.5, "d"], ["BBM", 2.4, "d"]] as const;
+  const bars = [[t("Proses — reduktor kokas", "Process — coke reductant"), 100, "d"], [t("Prekursor pig iron", "Pig iron precursor"), 34, "d"], [t("Listrik", "Electricity"), 20, "i"], [t("Transportasi", "Transport"), 1.2, "d"], ["BBM", 0.6, "d"]] as const;
   return (
     <div className="pv-calc">
       <div className="pv-bars">
@@ -310,8 +310,8 @@ function CalcVisual({ t }: { t: T }) {
         ))}
       </div>
       <div className="pv-see">
-        <div><span>SEE CPO</span><b>{fmt(cpo)}</b><em>t CO₂e / t</em></div>
-        <div><span>SEE PKO</span><b>{fmt(pko)}</b><em>t CO₂e / t</em></div>
+        <div><span>SEE HRC</span><b>{fmt(hrc)}</b><em>t CO₂e / t</em></div>
+        <div><span>{t("SEE Klinker", "SEE Clinker")}</span><b>{fmt(cem)}</b><em>t CO₂e / t</em></div>
       </div>
     </div>
   );
@@ -339,7 +339,7 @@ function BrandVisual({ t }: { t: T }) {
     <div className="pv-brandmark">
       <span className="ring"><BrandLogo height={84} /></span>
       <div className="facts">
-        <span>{t("10 kategori dokumen", "10 document categories")}</span>
+        <span>{t("11 kategori dokumen", "11 document categories")}</span>
         <span>{t("2 peran terpisah", "2 separate roles")}</span>
         <span>{t("SEE per produk", "SEE per product")}</span>
       </div>

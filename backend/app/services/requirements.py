@@ -18,7 +18,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..core.catalog import factor_in_use
+from ..core.catalog import PROCESS_SECTORS, SAWIT_ONLY_TYPES, detect_sectors, factor_in_use, sector_mismatch
 from ..core.validation import REQ_STATUSES, ReqSpec, default_specs
 from ..i18n import is_en
 from ..models import (
@@ -112,13 +112,42 @@ def effective_specs(db: Session, company_id: int) -> list[ReqSpec]:
     """Status yang berlaku sekarang (override superadmin, lalu default katalog)."""
     ov = overrides(db, company_id)
     names = _user_names(db, (r.set_by for r in ov.values()))
+    auto = sector_defaults(company_detection(db, company_id))
     out = []
     for dt in doc_types(db):
         r = ov.get(dt.code)
         if r:
             out.append(_spec(dt, r.status, r.reason, r.source or "manual", names.get(r.set_by), _iso(r.set_at)))
+        elif dt.code in auto:
+            out.append(_spec(dt, auto[dt.code][0], auto[dt.code][1], "sector"))
         else:
             out.append(_spec(dt, dt.default_status or "required"))
+    return out
+
+
+def company_detection(db: Session, company_id: int) -> dict:
+    """Sektor CBAM perusahaan hasil deteksi kode CN produknya (catalog.detect_sectors) + peringatan ketidaksesuaian."""
+    from ..models import Company, Product
+    products = db.scalars(select(Product).where(Product.company_id == company_id).order_by(Product.id)).all()
+    det = detect_sectors(products)
+    company = db.get(Company, company_id)
+    det["mismatch"] = sector_mismatch(company.sector if company else None, det)
+    return det
+
+
+def sector_defaults(det: dict) -> dict[str, tuple[str, str]]:
+    """Status bawaan otomatis dari sektor terdeteksi: {kode: (status, alasan)}. Override superadmin tetap menang."""
+    out: dict[str, tuple[str, str]] = {}
+    if not det["is_palm"]:
+        for code in SAWIT_ONLY_TYPES:
+            out[code] = ("not_applicable", "Otomatis: kategori khusus kebun/pabrik sawit, tidak ada produk sawit "
+                                           "(sektor dideteksi dari kode CN produk)")
+    proc = [x["name"] for x in det["sectors"] if x["code"] in PROCESS_SECTORS]
+    if proc:
+        out["proses"] = ("required", f"Otomatis: sektor {', '.join(proc)} umumnya punya emisi proses")
+    elif det["is_palm"] and not det["sectors"]:
+        out["proses"] = ("not_applicable", "Otomatis: produk sawit tidak punya emisi proses industri "
+                                           "(kalsinasi, reduktor, N2O, PFC)")
     return out
 
 

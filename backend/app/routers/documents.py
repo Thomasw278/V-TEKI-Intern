@@ -143,7 +143,7 @@ def _detail(doc: Document, db: Session) -> DocumentDetail:
     if doc.status not in ("uploaded", "processing"):
         items, conf, confirmed = doc_items(doc)
         issues = [i.to_dict() for i in validate_document(doc.type_code, items, conf, confirmed,
-                                                         supporting=req.is_supporting(db, doc.type_code),
+                                                         supporting=req.is_supporting(db, doc.type_code) or doc.extract_mode == "bukti",
                                                          ocr=(doc.extract_method or "") in OCR_METHODS)]
     out = DocumentDetail.model_validate({
         **DocumentOut.model_validate(doc).model_dump(),
@@ -364,7 +364,7 @@ def submit_doc(doc_id: int, ctx: Ctx = Depends(owner), db: Session = Depends(get
     for f in doc.fields:
         f.confirmed = True
     items, _, _ = doc_items(doc)
-    crit = [i.to_dict() for i in validate_document(doc.type_code, items, {}, {}, supporting=req.is_supporting(db, doc.type_code))
+    crit = [i.to_dict() for i in validate_document(doc.type_code, items, {}, {}, supporting=req.is_supporting(db, doc.type_code) or doc.extract_mode == "bukti")
             if i.severity == "critical"]
     if crit:
         db.rollback()

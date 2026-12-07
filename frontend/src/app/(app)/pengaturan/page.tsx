@@ -1,7 +1,10 @@
 "use client";
 
 import { COMPANY_SECTORS } from "@/lib/sectors";
-import { useEffect, useState, type FormEvent } from "react";
+import { checkCn } from "@/lib/cnSector";
+import { CnHint, SectorStatus } from "@/components/SectorStatus";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { UserAvatar, resizeImage } from "@/components/UserAvatar";
 import { IconPlus, IconTrash } from "@/components/Icons";
 import { Badge, Button, Dialog, Empty, ErrorBox, Loading, PageHead, useLoad, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -102,6 +105,7 @@ function ProfileTab({ editable }: { editable: boolean }) {
                 {form.sector && !COMPANY_SECTORS.some(([id]) => id === form.sector) && <option value={form.sector}>{form.sector}</option>}
                 {COMPANY_SECTORS.map(([id, en]) => <option key={id} value={id}>{t(id, en)}</option>)}
               </select></div>
+            <div className="field full"><SectorStatus /></div>
             <div className="field full"><label htmlFor="co-address">{t("Alamat", "Address")}</label>
               <textarea id="co-address" className="textarea" rows={2} disabled={!editable} value={form.address ?? ""} onChange={(e) => set("address", e.target.value)} /></div>
             {text("province", t("Provinsi", "Province"))}
@@ -112,8 +116,8 @@ function ProfileTab({ editable }: { editable: boolean }) {
         </div>
         <div>
           <h2 style={{ fontSize: 16.5, marginBottom: 4 }}>{t("Registrasi operator CBAM", "CBAM operator registration")}</h2>
-          <p className="tiny muted" style={{ marginBottom: 14 }}>{t("Diminta saat operator mendaftar di registri CBAM dan ikut di berkas XML komunikasi emisi (Reg. (EU) 2025/2083 Pasal 3(31), 10(2)). Koordinat pabrik diisi di tab Fasilitas.",
-            "Requested when the operator registers in the CBAM registry and included in the XML emissions communication (Reg. (EU) 2025/2083 Art. 3(31), 10(2)). Mill coordinates are set in the Facilities tab.")}</p>
+          <p className="tiny muted" style={{ marginBottom: 14 }}>{t("Diminta saat operator mendaftar di registri CBAM dan ikut di berkas XML komunikasi emisi (Reg. (EU) 2023/956 Pasal 10(2)). Koordinat pabrik diisi di tab Fasilitas.",
+            "Requested when the operator registers in the CBAM registry and included in the XML emissions communication (Reg. (EU) 2023/956 Art. 10(2)). Mill coordinates are set in the Facilities tab.")}</p>
           <div className="form-grid">
             {text("main_activity", t("Kegiatan ekonomi utama instalasi", "Main economic activity of the installation"), true)}
             {text("parent_company", t("Entitas pengendali / induk (bila ada)", "Controlling entity / parent (if any)"))}
@@ -264,7 +268,7 @@ function FacilityTab({ editable }: { editable: boolean }) {
             <div className="field"><label>{t("Jenis", "Type")}</label>
               <select className="select" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>
                 <option value="kebun">{TYPE.kebun}</option><option value="pabrik">{TYPE.pabrik}</option><option value="gudang">{TYPE.gudang}</option></select></div>
-            {f.type !== "gudang" && <div className="field"><label>{f.type === "kebun" ? t("Luas (ha)", "Area (ha)") : t("Kapasitas (t TBS/jam)", "Capacity (t FFB/h)")}</label>
+            {f.type !== "gudang" && <div className="field"><label>{f.type === "kebun" ? t("Luas (ha)", "Area (ha)") : t("Kapasitas (t/jam)", "Capacity (t/h)")}</label>
               <input className="input num" inputMode="decimal" value={f.size} onChange={(e) => setF({ ...f, size: e.target.value })} /></div>}
             <div className="field"><label>{t("Lintang (6 desimal)", "Latitude (6 decimals)")}</label>
               <input className="input num" inputMode="decimal" placeholder="0.512346" value={f.lat} onChange={(e) => setF({ ...f, lat: e.target.value })} /></div>
@@ -279,8 +283,8 @@ function FacilityTab({ editable }: { editable: boolean }) {
       )}
       <Dialog open={!!geo} title={geo ? t(`Koordinat ${geo.x.name}`, `Coordinates of ${geo.x.name}`) : ""} onClose={() => setGeo(null)}
         actions={<><Button variant="ghost" onClick={() => setGeo(null)}>{t("Batal", "Cancel")}</Button><Button variant="primary" loading={busy} onClick={saveGeo}>{t("Simpan", "Save")}</Button></>}>
-        <p className="tiny muted">{t("Lokasi instalasi untuk registri CBAM, lintang dan bujur dengan 6 desimal (Reg. (EU) 2025/2083 Pasal 10(2)(b)).",
-          "Installation location for the CBAM registry, latitude and longitude with 6 decimals (Reg. (EU) 2025/2083 Art. 10(2)(b)).")}</p>
+        <p className="tiny muted">{t("Lokasi instalasi untuk registri CBAM, lintang dan bujur dengan 6 desimal (Reg. (EU) 2023/956 Pasal 10(2)(b)).",
+          "Installation location for the CBAM registry, latitude and longitude with 6 decimals (Reg. (EU) 2023/956 Art. 10(2)(b)).")}</p>
         <label className="field"><span className="label">{t("Lintang", "Latitude")}</span>
           <input className="input num" inputMode="decimal" value={geo?.lat ?? ""} onChange={(e) => geo && setGeo({ ...geo, lat: e.target.value })} autoFocus /></label>
         <label className="field"><span className="label">{t("Bujur", "Longitude")}</span>
@@ -303,6 +307,8 @@ function ProductTab({ editable }: { editable: boolean }) {
   const add = async (e: FormEvent) => {
     e.preventDefault();
     if (!/^[A-Za-z0-9_-]{2,20}$/.test(p.code.trim())) return toast(t("Kode produk 2–20 huruf/angka", "Product code: 2–20 letters/digits"), "error");
+    const cn = checkCn(p.cn_code);
+    if (cn && !cn.ok) return toast(cn.text, "error");
     setBusy(true);
     try {
       await api("/api/company/products", { body: { code: p.code.trim(), name: p.name.trim(), cn_code: p.cn_code.trim() || null, price_per_kg: toDecimal(p.price) ?? "1" } });
@@ -327,6 +333,7 @@ function ProductTab({ editable }: { editable: boolean }) {
 
   return (
     <div className="stack">
+      <SectorStatus reloadKey={(data ?? []).map((x) => `${x.id}:${x.cn_code ?? ""}`).join("|").length} />
       <section className="panel flush">
         <div className="table-wrap">
           <table className="table cards">
@@ -336,7 +343,7 @@ function ProductTab({ editable }: { editable: boolean }) {
                 <tr key={x.id}>
                   <td className="primary"><b>{x.code}</b></td>
                   <td data-label={t("Nama", "Name")} className="wrap">{x.name}</td>
-                  <td data-label={t("Kode CN", "CN code")} className="mono small">{x.cn_code ?? "—"}</td>
+                  <td data-label={t("Kode CN", "CN code")} className="mono small">{x.cn_code ?? "—"}{x.cn_code && <CnHint check={checkCn(x.cn_code)} />}</td>
                   <td data-label={t("Harga (Rp/kg)", "Price (Rp/kg)")} className="num">{num(Number(x.price_per_kg))}</td>
                   {editable && <td style={{ textAlign: "right" }}><button type="button" className="btn ghost icon sm" onClick={() => remove(x)} aria-label={t(`Hapus ${x.code}`, `Delete ${x.code}`)}><IconTrash size={15} /></button></td>}
                 </tr>
@@ -351,7 +358,7 @@ function ProductTab({ editable }: { editable: boolean }) {
           <div className="form-grid">
             <div className="field"><label>{t("Kode", "Code")}</label><input className="input" value={p.code} onChange={(e) => setP({ ...p, code: e.target.value })} placeholder="RBDPO" /></div>
             <div className="field"><label>{t("Nama", "Name")}</label><input className="input" value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} /></div>
-            <div className="field"><label>{t("Kode CN (opsional)", "CN code (optional)")}</label><input className="input" value={p.cn_code} onChange={(e) => setP({ ...p, cn_code: e.target.value })} /></div>
+            <div className="field"><label>{t("Kode CN (menentukan sektor CBAM)", "CN code (sets the CBAM sector)")}</label><input className="input mono" value={p.cn_code} placeholder="7208 51 20" onChange={(e) => setP({ ...p, cn_code: e.target.value })} /><CnHint check={checkCn(p.cn_code)} /></div>
             <div className="field"><label>{t("Harga rata-rata (Rp/kg)", "Average price (Rp/kg)")}</label><input className="input num" inputMode="decimal" value={p.price} onChange={(e) => setP({ ...p, price: e.target.value })} /></div>
           </div>
           <div className="inline" style={{ justifyContent: "flex-end", marginTop: 16 }}><Button type="submit" variant="primary" loading={busy}><IconPlus size={15} />{t("Tambah", "Add")}</Button></div>
@@ -435,6 +442,36 @@ function AccountTab() {
       setBusy(null);
     }
   };
+  const fileRef = useRef<HTMLInputElement>(null);
+  const onPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return toast(t("Pilih gambar PNG, JPG, atau WebP", "Choose a PNG, JPG or WebP image"), "error");
+    if (f.size > 5 * 1024 * 1024) return toast(t("Ukuran gambar maksimal 5 MB", "Image must be 5 MB or smaller"), "error");
+    setBusy("photo");
+    try {
+      await api("/api/auth/avatar", { method: "PUT", body: { image: await resizeImage(f) } });
+      toast(t("Foto profil diperbarui", "Profile photo updated"));
+      refresh();
+    } catch (err) {
+      toast((err as Error).message, "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const removePhoto = async () => {
+    setBusy("photo");
+    try {
+      await api("/api/auth/avatar", { method: "DELETE" });
+      toast(t("Foto profil dihapus", "Profile photo removed"));
+      refresh();
+    } catch (err) {
+      toast((err as Error).message, "error");
+    } finally {
+      setBusy(null);
+    }
+  };
   const savePw = async (e: FormEvent) => {
     e.preventDefault();
     if (pw.next.length < 8) return toast(t("Kata sandi baru minimal 8 karakter", "The new password needs at least 8 characters"), "error");
@@ -456,6 +493,21 @@ function AccountTab() {
       <form className="panel" onSubmit={saveName}>
         <div className="panel-head"><div><h2>{t("Profil akun", "Account profile")}</h2><div className="sub">{roleLabel(user?.role, t)}</div></div></div>
         <div className="stack">
+          <div className="avatar-edit">
+            <button type="button" className="avatar-pick" onClick={() => fileRef.current?.click()} disabled={busy === "photo"} aria-label={t("Ganti foto profil", "Change profile photo")}>
+              <UserAvatar name={user?.name} src={user?.avatar} size={72} />
+              <span className="avatar-pick-ov">{busy === "photo" ? "…" : t("Ganti", "Change")}</span>
+            </button>
+            <div className="avatar-edit-text">
+              <b>{t("Foto profil", "Profile photo")}</b>
+              <span className="tiny muted">{t("PNG, JPG, atau WebP · maks 5 MB. Dipotong persegi otomatis.", "PNG, JPG or WebP · max 5 MB. Cropped to a square automatically.")}</span>
+              <div className="row" style={{ gap: 8, marginTop: 6 }}>
+                <Button type="button" size="sm" onClick={() => fileRef.current?.click()} loading={busy === "photo"}>{user?.avatar ? t("Ganti foto", "Change photo") : t("Unggah foto", "Upload photo")}</Button>
+                {user?.avatar && <Button type="button" size="sm" variant="ghost" onClick={removePhoto} disabled={busy === "photo"}>{t("Hapus", "Remove")}</Button>}
+              </div>
+            </div>
+            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={onPhoto} />
+          </div>
           <div className="field"><label htmlFor="acc-email">Email</label><input id="acc-email" className="input" value={user?.email ?? ""} disabled /></div>
           <div className="field"><label htmlFor="acc-name">{t("Nama", "Name")}</label><input id="acc-name" className="input" value={name} onChange={(e) => setName(e.target.value)} /></div>
           <Button type="submit" variant="primary" loading={busy === "name"} style={{ alignSelf: "flex-end" }}>{t("Simpan", "Save")}</Button>

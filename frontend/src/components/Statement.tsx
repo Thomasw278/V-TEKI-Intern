@@ -252,7 +252,7 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
       {co.parent_company && <><dt>{t("Entitas induk", "Parent entity")}</dt><dd>{co.parent_company}</dd></>}
       <dt>{t("Instalasi", "Installations")}</dt>
       <dd>{d.facilities.length ? d.facilities.map((f, i) => (
-        <Fragment key={i}>{i > 0 && "; "}{f.name} <span className="sd-soft">({facType(f.type)}{f.capacity_tph ? `, ${num(f.capacity_tph)} ${t("t TBS/jam", "t FFB/h")}` : ""}{f.area_ha ? `, ${num(f.area_ha)} ha` : ""}{f.latitude != null && f.longitude != null ? `, ${f.latitude.toFixed(6)}, ${f.longitude.toFixed(6)}` : ""})</span></Fragment>
+        <Fragment key={i}>{i > 0 && "; "}{f.name} <span className="sd-soft">({facType(f.type)}{f.capacity_tph ? `, ${num(f.capacity_tph)} ${t("t/jam", "t/h")}` : ""}{f.area_ha ? `, ${num(f.area_ha)} ha` : ""}{f.latitude != null && f.longitude != null ? `, ${f.latitude.toFixed(6)}, ${f.longitude.toFixed(6)}` : ""})</span></Fragment>
       )) : "—"}</dd>
       <dt>{t("Kalkulasi", "Calculation")}</dt>
       <dd>{t(`Versi ${c.version}`, `Version ${c.version}`)} · {longDate(c.created_at)}{c.created_by ? ` · ${c.created_by}` : ""}</dd>
@@ -317,7 +317,7 @@ function buildBlocks(d: StatementData, origin: string, t: T): Block[] {
       {t(". SEE total merupakan penjumlahan SEE langsung dan SEE tidak langsung; emisi hulu termasuk dalam SEE langsung.", ". Total SEE is the sum of direct and indirect SEE; upstream emissions are included in direct SEE.")}</p>,
   ]);
 
-  /* 4. batas CBAM (Reg. 2023/956 diubah Reg. 2025/2083) — angka yang dikirim ke deklaran lewat berkas XML */
+  /* 4. batas CBAM (Reg. 2023/956) — angka yang dikirim ke deklaran lewat berkas XML */
   const cb = d.cbam;
   if (cb) {
     const ver = cb.verification;

@@ -277,6 +277,41 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; font-variant-numeric:
 .btn.icon.sm { width: 34px; }
 @keyframes sheen { from { left: -70%; opacity: 1; } to { left: 130%; opacity: 0; } }
 
+/* ---------- tombol: dasar bersih (gaya shadcn) ----------
+   Biru solid + teks putih; hover sedikit lebih gelap dengan glow biru lembut; klik sedikit mengecil.
+   Sekunder: putih bergaris tipis, garis jadi biru saat hover. Tanpa kilau yang menyapu. */
+.btn::after { display: none; }
+.btn.primary { background: var(--primary); text-shadow: none; transition: background-color .15s var(--ease-out), box-shadow .2s var(--ease-out), transform .1s var(--ease-out); }
+.btn.primary::before { opacity: 0; }
+.btn.primary { border-color: color-mix(in srgb, var(--primary) 80%, #000); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(0, 40, 90, .18); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 86%, #000); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 6px 18px -6px color-mix(in srgb, var(--primary) 60%, transparent); }
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn.secondary, .btn:not(.primary):not(.ghost):not(.accent):not(.danger):not(.warn):not(.on-dark) { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.btn:not(.primary):not(.ghost):not(.accent):not(.danger):not(.warn):not(.on-dark):hover:not(:disabled) { background: var(--surface); border-color: var(--primary); color: var(--primary); }
+
+/* ---------- .flame: aksen api putih, khusus 2–3 aksi utama ----------
+   Adaptasi flame-button 21st.dev: lidah api putih naik dari dasar saat hover, lembut, berhenti setelah ±1 detik. */
+.btn.flame::after {
+  display: block; left: -15%; right: -15%; width: auto; top: auto; bottom: -50%; height: 110%;
+  transform: translateY(40%) scaleY(.5); transform-origin: 50% 100%; opacity: 0; filter: blur(6px); z-index: -1;
+  background:
+    radial-gradient(18% 55% at 14% 100%, rgba(255,255,255,.9), transparent 70%),
+    radial-gradient(14% 75% at 32% 100%, rgba(255,255,255,.85), transparent 70%),
+    radial-gradient(20% 62% at 50% 100%, #fff, transparent 70%),
+    radial-gradient(13% 78% at 68% 100%, rgba(255,255,255,.85), transparent 70%),
+    radial-gradient(18% 55% at 86% 100%, rgba(255,255,255,.9), transparent 70%);
+  background-repeat: no-repeat;
+  transition: opacity .3s var(--ease-out), transform .4s var(--ease-out);
+}
+.btn.flame:hover:not(:disabled)::after { opacity: .38; transform: translateY(0) scaleY(1); animation: flame .5s ease-in-out 2 alternate; }
+.btn.flame:hover:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 8px 24px -6px color-mix(in srgb, var(--primary) 70%, transparent); }
+@keyframes flame {
+  0%   { transform: scaleY(1) skewX(0deg); }
+  50%  { transform: scaleY(1.12) skewX(-2deg); }
+  100% { transform: scaleY(.96) skewX(1.5deg); }
+}
+@media (prefers-reduced-motion: reduce) { .btn.flame:hover:not(:disabled)::after { animation: none; } .btn:active:not(:disabled) { transform: none; } }
+
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.7s linear infinite; display: inline-block; flex: none; }
 
 /* --------------------------------------------------------------- formulir */
@@ -1755,3 +1790,86 @@ a.sa-tile:hover .sa-arrow { opacity: 1; transform: translate(2px, -2px); }
 .ix-list li.warn .ix-ic { background: var(--warn-soft); color: var(--warn-ink); }
 .ix-list li.up .ix-ic { background: var(--bad-soft); color: var(--bad-ink); }
 .ix-list li.down .ix-ic { background: var(--ok-soft); color: var(--ok-ink); }
+
+/* ---------- sektor CBAM hasil deteksi kode CN ---------- */
+.sector-box { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 13.5px; }
+.sector-box.compact { padding: 8px 12px; }
+.sector-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sector-notes { margin: 0; padding-left: 18px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+.sector-warn { padding: 8px 10px; border-radius: var(--radius-sm); background: color-mix(in srgb, #f59e0b 14%, transparent); color: inherit; }
+.sector-warn a { margin-left: 6px; text-decoration: underline; }
+.cn-hint { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.cn-hint.ok { color: var(--ok, #16a34a); }
+.cn-hint.warn { color: var(--warn, #b45309); }
+
+/* ---------- sertifikat CBAM (1 sertifikat = 1 t CO2e) ---------- */
+.cert-box { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.cert-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cert-steps { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+.cert-steps > span { align-self: center; color: var(--muted); font-size: 18px; }
+.cert-steps > div { flex: 1 1 130px; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2, transparent); border: 1px solid var(--line); }
+.cert-steps small { color: var(--muted); font-size: 11.5px; }
+.cert-steps b { font-size: 18px; }
+.cert-net { border-color: var(--accent, #16a34a) !important; }
+.cert-notes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+
+/* ---------- tabel data aktivitas (gaya data-table shadcn) ---------- */
+.dt-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 1px 2px rgb(0 0 0 / .04); overflow: hidden; margin-top: 16px; }
+.dt-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 18px 12px; }
+.dt-title h2 { margin: 0; font-size: 15.5px; font-weight: 700; }
+.dt-title span { font-size: 12.5px; color: var(--muted); }
+.dt-search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; min-width: 260px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--muted); transition: border-color .15s, box-shadow .15s; }
+.dt-search:focus-within { border-color: var(--primary); box-shadow: var(--ring); }
+.dt-search input { flex: 1; border: 0; outline: 0; background: transparent; font: inherit; font-size: 13.5px; color: var(--ink); }
+.dt-search button { border: 0; background: var(--line); color: var(--ink-2); border-radius: 50%; width: 18px; height: 18px; display: grid; place-items: center; cursor: pointer; }
+.dt-chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 18px 14px; }
+.dt-chips button { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px dashed var(--line); background: transparent; color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 550; cursor: pointer; transition: all .15s; }
+.dt-chips button:hover { border-style: solid; background: var(--surface-2, #f4f5f7); }
+.dt-chips button b { font-size: 11px; font-weight: 650; color: var(--muted); background: var(--surface-2, #f1f2f4); border-radius: 6px; padding: 1px 6px; }
+.dt-chips button.on { border-style: solid; border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.dt-chips button.on b { background: var(--primary); color: #fff; }
+.dt-scroll { overflow-x: auto; border-top: 1px solid var(--line); }
+.dt { width: 100%; min-width: 720px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13.5px; }
+.dt th { height: 40px; padding: 0 14px; text-align: left; font-size: 11.5px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: var(--surface-2, #f7f8f9); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
+.dt td { padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.dt .num { text-align: right; }
+.dt tbody tr:not(.dt-group) { transition: background-color .12s; }
+.dt tbody tr:not(.dt-group):hover td { background: color-mix(in srgb, var(--primary) 4%, transparent); }
+.dt-group td { padding: 9px 14px; font-size: 12.5px; font-weight: 700; color: var(--ink); background: color-mix(in srgb, var(--surface-2, #f4f5f7) 60%, var(--surface)); }
+.dt tbody:not(:first-of-type) .dt-group td { border-top: 1px solid var(--line); }
+.dt-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 9px; background: var(--primary); vertical-align: 1px; }
+.dt-dot.c-listrik { background: #f59e0b; } .dt-dot.c-bbm { background: #ef4444; } .dt-dot.c-pupuk { background: #8b5cf6; }
+.dt-dot.c-lahan { background: #22c55e; } .dt-dot.c-produksi { background: #0ea5e9; } .dt-dot.c-pome { background: #14b8a6; }
+.dt-dot.c-transport { background: #6366f1; } .dt-dot.c-b3 { background: #a16207; } .dt-dot.c-air { background: #3b82f6; } .dt-dot.c-proses { background: #64748b; }
+.dt-pill { margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+.dt-no { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; }
+.dt-metric { font-weight: 550; color: var(--ink); overflow-wrap: anywhere; }
+.dt-val { font-weight: 700; font-variant-numeric: tabular-nums; font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
+.dt-unit { display: inline-block; min-width: 44px; margin-left: 6px; text-align: left; font-size: 12px; color: var(--muted); }
+.dt-default { color: var(--warn-ink, #b45309); font-style: italic; font-size: 12.5px; }
+.dt-docs { display: flex; flex-wrap: wrap; gap: 5px; }
+.dt-doc { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink-2); font-size: 12px; text-decoration: none !important; transition: border-color .15s, color .15s, background-color .15s; }
+.dt-doc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-doc svg { flex: none; color: var(--muted); }
+.dt-doc em { font-style: normal; font-size: 10.5px; font-weight: 650; color: var(--muted); }
+.dt-doc:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+.dt-doc:hover svg { color: var(--primary); }
+.dt-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 11px 18px; font-size: 12.5px; color: var(--muted); background: var(--surface-2, #fafafa); }
+.dt-scroll + .dt-foot { border-top: 0; }
+@media (max-width: 640px) { .dt-search { min-width: 0; width: 100%; } }
+
+/* ---------- foto profil ---------- */
+.user-av { overflow: hidden; padding: 0; }
+.user-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-edit { display: flex; align-items: center; gap: 16px; padding: 4px 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.avatar-pick { position: relative; border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px var(--line); }
+.avatar-pick:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--surface), var(--ring); }
+.avatar-pick-ov { position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; background: rgb(0 0 0 / .45); color: #fff; font-size: 12px; font-weight: 650; opacity: 0; transition: opacity .15s; }
+.avatar-pick:hover .avatar-pick-ov, .avatar-pick:disabled .avatar-pick-ov { opacity: 1; }
+.avatar-edit-text { display: flex; flex-direction: column; gap: 2px; }
+
+/* status cakupan CBAM (wajib / sebagian / simulasi) */
+.cb-scope { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin: 4px 0 14px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5; border: 1px solid var(--line); background: var(--surface-2, #f7f8f9); }
+.cb-scope.simulation, .cb-scope.mixed { border-color: color-mix(in srgb, var(--warn, #d97706) 35%, transparent); background: color-mix(in srgb, var(--warn-soft, #fef3c7) 55%, transparent); }
+.cb-scope.mandatory { border-color: color-mix(in srgb, var(--ok, #16a34a) 30%, transparent); }
+.cb-scope > span { flex: 1; min-width: 220px; color: var(--ink-2); }

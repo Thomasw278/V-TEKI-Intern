@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useMemo } from "react";
+import { useMemo, useState } from "react";
+import { IconFile, IconSearch, IconX } from "@/components/Icons";
 import { MonthlyBars } from "@/components/charts";
 import { Empty, ErrorBox, Loading, PageHead, useLoad } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -21,7 +22,10 @@ export default function DataPage() {
     pupuk: t("Pupuk aplikasi kebun", "Fertiliser application"), lahan: t("Lahan kebun & panen", "Plantation land & harvest"),
     produksi: t("Pabrik & produksi", "Mill & production"), pome: t("Limbah cair (POME)", "Wastewater (POME)"),
     transport: t("Transportasi & logistik", "Transport & logistics"), b3: t("Limbah padat & B3", "Solid & hazardous waste"), air: t("Air & bukti pendukung", "Water & supporting evidence"),
+    proses: t("Emisi proses industri", "Industrial process emissions"),
   };
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState("");
   const { data, error, loading, reload } = useLoad(
     () => (period ? api<ActivityData>(`/api/periods/${period.id}/activity`) : Promise.resolve(null)), [period?.id, epoch]);
 
@@ -46,6 +50,14 @@ export default function DataPage() {
   const s = data.summary;
   const grouped = ORDER.map((c) => ({ c, rows: data.rows.filter((r) => r.category === c) })).filter((g) => g.rows.length || data.defaults_used[g.c]);
   const filled = months.filter((m) => m !== null).length;
+  const procT = data.rows.filter((r) => r.category === "proses" && r.unit === "t").reduce((n, r) => n + r.value, 0);
+  const totalRows = grouped.reduce((n, g) => n + g.rows.length, 0);
+  const totalDocs = new Set(data.rows.flatMap((r) => r.sources.map((x) => x.doc_id))).size;
+  const needle = q.trim().toLowerCase();
+  const shown = grouped.filter((g) => !cat || g.c === cat)
+    .map((g) => ({ ...g, rows: needle ? g.rows.filter((r) => `${r.metric} ${r.unit} ${r.sources.map((x) => x.doc_name).join(" ")}`.toLowerCase().includes(needle)) : g.rows }))
+    .filter((g) => g.rows.length || (!needle && data.defaults_used[g.c]));
+  const shownRows = shown.reduce((n, g) => n + g.rows.length, 0);
 
   const groupSources = (src: ActivityData["rows"][number]["sources"]) => {
     const m = new Map<number, { doc_id: number; doc_name: string; rows: number; value: number }>();
@@ -65,10 +77,14 @@ export default function DataPage() {
           "Figures from submitted and approved documents, summed per category in standard units. These are multiplied by the emission factors.")} />
 
       <div className="kpis">
-        <div className="kpi"><div className="k">{t("TBS diolah", "FFB processed")}</div><div className="v">{num(s.ffb_processed_t)}<small>t</small></div><div className="d">{s.products.map((p) => `${p.code} ${num(p.tonnes)} t`).join(" · ") || "—"}</div></div>
+        <div className="kpi">{s.ffb_processed_t > 0
+          ? <><div className="k">{t("TBS diolah", "FFB processed")}</div><div className="v">{num(s.ffb_processed_t)}<small>t</small></div></>
+          : <><div className="k">{t("Produksi", "Production")}</div><div className="v">{num(s.products.reduce((n, p) => n + p.tonnes, 0))}<small>t</small></div></>}<div className="d">{s.products.map((p) => `${p.code} ${num(p.tonnes)} t`).join(" · ") || "—"}</div></div>
         <div className="kpi"><div className="k">{t("Listrik dibeli", "Electricity purchased")}</div><div className="v">{num(s.electricity_mwh, 1)}<small>MWh</small></div><div className="d">{t(`${filled} dari 12 bulan`, `${filled} of 12 months`)}</div></div>
         <div className="kpi"><div className="k">{t("BBM", "Fuel")}</div><div className="v">{num(s.fuel_l)}<small>L</small></div><div className="d">{t("semua jenis", "all fuel types")}</div></div>
-        <div className="kpi"><div className="k">{t("Nitrogen diaplikasikan", "Nitrogen applied")}</div><div className="v">{num(s.n_applied_t, 1)}<small>t N</small></div><div className="d">{t("pupuk kimia & organik", "chemical & organic")}</div></div>
+        {s.n_applied_t > 0
+          ? <div className="kpi"><div className="k">{t("Nitrogen diaplikasikan", "Nitrogen applied")}</div><div className="v">{num(s.n_applied_t, 1)}<small>t N</small></div><div className="d">{t("pupuk kimia & organik", "chemical & organic")}</div></div>
+          : <div className="kpi"><div className="k">{t("Bahan proses", "Process inputs")}</div><div className="v">{num(procT, 1)}<small>t</small></div><div className="d">{t("karbonat, reduktor, gas proses", "carbonates, reductants, process gases")}</div></div>}
       </div>
 
       {Object.entries(data.defaults_used).map(([k, why]) => (
@@ -96,38 +112,72 @@ export default function DataPage() {
         </section>
       </div>
 
-      <section className="panel flush" aria-label={t("Tabel data aktivitas", "Activity data table")}>
-        {grouped.length === 0 ? <Empty title={t("Belum ada data aktivitas", "No activity data yet")}>{t("Ajukan dokumen agar angkanya muncul di sini.", "Submit documents so their figures show up here.")}</Empty> : (
-          <div className="table-wrap">
-            <table className="table cards">
-              <thead><tr><th>Data</th><th className="num">{t("Jumlah", "Amount")}</th><th>{t("Satuan", "Unit")}</th><th>{t("Berasal dari", "Source documents")}</th></tr></thead>
-              <tbody>
-                {grouped.map((g) => (
-                  <Fragment key={g.c}>
-                    <tr className="group"><td colSpan={4}>{CAT[g.c] ?? g.c}</td></tr>
-                    {data.defaults_used[g.c] && !g.rows.length && (
-                      <tr><td colSpan={4} className="small" style={{ color: "var(--warn-ink)" }}>{t("Memakai nilai bawaan literatur sampai dokumen asli diunggah.", "Using literature defaults until a real document is uploaded.")}</td></tr>
-                    )}
-                    {g.rows.map((r) => (
-                      <tr key={r.metric + r.unit}>
-                        <td className="primary strong wrap">{r.metric}</td>
-                        <td data-label={t("Jumlah", "Amount")} className="num strong">{nice(r.value)}</td>
-                        <td data-label={t("Satuan", "Unit")} className="muted small">{r.unit}</td>
-                        <td data-label={t("Berasal dari", "Source")}>
-                          <div className="inline" style={{ gap: 6 }}>
-                            {groupSources(r.sources).map((x) => (
-                              <Link key={x.doc_id} href={`/dokumen/${x.doc_id}`} className="badge info wrap" style={{ height: "auto", minHeight: 24, padding: "3px 9px", whiteSpace: "normal" }} title={`${nice(x.value)} ${r.unit}`}>
-                                {x.doc_name}{x.rows > 1 ? ` · ${x.rows} ${t("baris", "rows")}` : ""}
-                              </Link>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </Fragment>
-                ))}
-              </tbody>
+      <section className="dt-card" aria-label={t("Tabel data aktivitas", "Activity data table")}>
+        <div className="dt-toolbar">
+          <div className="dt-title">
+            <h2>{t("Rincian data aktivitas", "Activity data details")}</h2>
+            <span>{t(`${totalRows} data dari ${totalDocs} dokumen`, `${totalRows} items from ${totalDocs} documents`)}</span>
+          </div>
+          <label className="dt-search">
+            <IconSearch size={15} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Cari data atau dokumen…", "Search data or documents…")} aria-label={t("Cari", "Search")} />
+            {q && <button type="button" onClick={() => setQ("")} aria-label={t("Hapus pencarian", "Clear search")}><IconX size={13} /></button>}
+          </label>
+        </div>
+        {grouped.length > 1 && (
+          <div className="dt-chips" role="tablist">
+            <button type="button" role="tab" aria-selected={cat === ""} className={cat === "" ? "on" : ""} onClick={() => setCat("")}>{t("Semua", "All")}<b>{totalRows}</b></button>
+            {grouped.map((g) => (
+              <button key={g.c} type="button" role="tab" aria-selected={cat === g.c} className={cat === g.c ? "on" : ""} onClick={() => setCat(cat === g.c ? "" : g.c)}>
+                {CAT[g.c] ?? g.c}<b>{g.rows.length}</b>
+              </button>
+            ))}
+          </div>
+        )}
+        {grouped.length === 0 ? <Empty title={t("Belum ada data aktivitas", "No activity data yet")}>{t("Ajukan dokumen agar angkanya muncul di sini.", "Submit documents so their figures show up here.")}</Empty>
+          : shown.length === 0 ? <Empty title={t("Tidak ada yang cocok", "Nothing matches")}>{t("Ubah kata kunci atau filter kategori.", "Change the keyword or category filter.")}</Empty> : (
+          <div className="dt-scroll">
+            <table className="dt">
+              <colgroup><col style={{ width: 52 }} /><col /><col style={{ width: 190 }} /><col style={{ width: "36%" }} /></colgroup>
+              <thead>
+                <tr><th>#</th><th>{t("Data aktivitas", "Activity data")}</th><th className="num">{t("Jumlah", "Amount")}</th><th>{t("Dokumen sumber", "Source documents")}</th></tr>
+              </thead>
+              {shown.map((g) => (
+                <tbody key={g.c}>
+                  <tr className="dt-group">
+                    <td colSpan={4}>
+                      <span className={`dt-dot c-${g.c}`} />{CAT[g.c] ?? g.c}
+                      <span className="dt-pill">{g.rows.length}</span>
+                    </td>
+                  </tr>
+                  {data.defaults_used[g.c] && !g.rows.length && (
+                    <tr><td /><td colSpan={3} className="dt-default">{t("Memakai nilai bawaan literatur sampai dokumen asli diunggah.", "Using literature defaults until a real document is uploaded.")}</td></tr>
+                  )}
+                  {g.rows.map((r, i) => (
+                    <tr key={r.metric + r.unit}>
+                      <td className="dt-no">{i + 1}</td>
+                      <td className="dt-metric">{r.metric}</td>
+                      <td className="num"><span className="dt-val">{nice(r.value)}</span><span className="dt-unit">{r.unit}</span></td>
+                      <td>
+                        <div className="dt-docs">
+                          {groupSources(r.sources).map((x) => (
+                            <Link key={x.doc_id} href={`/dokumen/${x.doc_id}`} className="dt-doc" title={`${x.doc_name} · ${nice(x.value)} ${r.unit}`}>
+                              <IconFile size={13} /><span>{x.doc_name}</span>{x.rows > 1 && <em>{x.rows}×</em>}
+                            </Link>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
+          </div>
+        )}
+        {grouped.length > 0 && (
+          <div className="dt-foot">
+            <span>{t(`Menampilkan ${shownRows} dari ${totalRows} data`, `Showing ${shownRows} of ${totalRows} items`)}</span>
+            <span>{t("Klik dokumen untuk melihat baris asalnya", "Click a document to see its source rows")}</span>
           </div>
         )}
       </section>

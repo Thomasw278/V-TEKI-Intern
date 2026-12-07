@@ -77,9 +77,9 @@ class TestPrecursorPlan(unittest.TestCase):
         plan, needed = precursor_plan(self.materials, self.f)
         self.assertEqual(by_name(plan, "Slab India")["status"], "counted")
         self.assertEqual(by_name(plan, "Slab India")["method"], "supplier")
-        self.assertEqual(by_name(plan, "Slab Norwegia")["status"], "excluded")  # asal EU ETS (recital 18)
+        self.assertEqual(by_name(plan, "Slab Norwegia")["status"], "counted")   # Reg. 2023/956: asal tidak mengecualikan
         self.assertEqual(by_name(plan, "Soda kaustik")["status"], "excluded")   # bukan Annex I
-        self.assertEqual(by_name(plan, "Kaolin")["status"], "excluded")         # tidak dikalsinasi (titik 28)
+        self.assertEqual(by_name(plan, "Kaolin")["status"], "counted")          # 2507 00 80 termasuk Annex I (2023/956)
         self.assertEqual(by_name(plan, "Kawat baja")["method"], "default")
         self.assertEqual(by_name(plan, "Bahan lain")["status"], "unclassified")
         self.assertEqual(needed, {precursor_default_code("besi_baja", "dir"), precursor_default_code("besi_baja", "indir"),
@@ -127,12 +127,13 @@ class TestCbamBoundary(unittest.TestCase):
 
     def test_see_matches_worked_example(self):
         cb = calculate(self.act(), FACTORS, "AR5", "mass").cbam
-        self.assertEqual(cb["embedded_total_t"], 1830)
-        self.assertEqual(cb["precursor_dir_t"], 1680)
-        self.assertAlmostEqual(cb["allocations"][0]["see_total"], 1.92632)
+        # Reg. 2023/956 teks asli: slab asal Norwegia ikut dihitung sebagai prekursor
+        self.assertEqual(cb["embedded_total_t"], 2130)
+        self.assertEqual(cb["precursor_dir_t"], 1980)
+        self.assertAlmostEqual(cb["allocations"][0]["see_total"], 2.24211)
+        self.assertEqual(cb["certificates"]["gross"], 2130)  # 1 sertifikat = 1 t CO2e
         keys = {o["key"] for o in cb["outside"]}
         self.assertIn("bbm_mobile", keys)
-        self.assertTrue(any(o["name"] == "Material: Slab Norwegia" for o in cb["outside"]))
         self.assertEqual(cb["determination"], "actual")
         self.assertEqual(cb["verification"]["status"], "unverified")
         self.assertEqual(cb["carbon_price"]["status"], "unset")
@@ -234,6 +235,13 @@ class TestXmlExport(unittest.TestCase):
         self.assertEqual(root.find("CarbonPricePaid").get("status"), "none")
         self.assertEqual(root.find("Methodology/Verification").get("status"), "unverified")
         self.assertTrue(xlsx.startswith(b"PK"))
+        # sertifikat CBAM: 1 sertifikat = 1 t CO2e
+        self.assertEqual(root.findtext("CBAMCertificates/GrossCertificates"), str(cb["embedded_total_t"]))
+        import io as _io
+        from openpyxl import load_workbook
+        wb = load_workbook(_io.BytesIO(xlsx))
+        self.assertIn("Sertifikat CBAM", wb.sheetnames)
+        self.assertIn("Sertifikat per produk", wb.sheetnames)
 
 
 if __name__ == "__main__":

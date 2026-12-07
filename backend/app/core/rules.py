@@ -7,7 +7,7 @@ kiri, bawah, atas, atau di kolom tabel yang sama.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 # ---------------------------------------------------------------- satuan
@@ -51,6 +51,7 @@ def unit_info(token: str) -> tuple[str, Decimal] | None:
 TARGET: dict[str, tuple[str, Decimal]] = {
     "L": ("vol", Decimal(1)),
     "kWh": ("energy", Decimal(1)),
+    "MWh": ("energy", Decimal(1000)),
     "kg": ("mass", Decimal(1)),
     "t": ("mass", Decimal(1000)),
     "ha": ("area", Decimal(1)),
@@ -272,7 +273,9 @@ _add(TypeRules("transport", (
          values=FUEL_ENUM),
     Rule("load_t", "number", anchors=(r"muatan", r"tonase", r"berat\s*(?:muatan|bersih|netto)?", r"netto", r"bruto",
                                       r"jumlah\s*angkut", r"kuantitas", r"qty"),
-         weak=(r"jumlah", r"total"), unit="t", unit_required=True, rng=(0.01, 1e8), reject=MONEY, primary=True),
+         weak=(r"jumlah", r"total"), unit="t", unit_required=True, rng=(0.01, 1e8), reject=MONEY, primary=True,
+         # tiket timbang: muatan = NETTO; bruto (truk + muatan) dan tarra (truk kosong) bukan muatan
+         avoid=(r"\bbruto\b", r"\bgross\b", r"\btar+a\b", r"truk\s*(?:\+|kosong)", r"\btare\b")),
     Rule("distance_km", "number", anchors=(r"jarak(?:\s*tempuh)?", r"distance", r"km\s*tempuh", r"rute"), unit="km",
          rng=(0.1, 50000), reject=MONEY + (r"km\s*\d",), free_unit=True),
     Rule("mode", "enum", anchors=(r"moda", r"kendaraan", r"armada", r"jenis\s*angkutan", r"mode"), values=MODE_ENUM),
@@ -305,6 +308,25 @@ _add(TypeRules("air", (
           (r"air\s*(?:tanah|permukaan|bersih|minum|baku)|pengambilan\s*air", 3),
           (r"rekening\s*air|tagihan\s*(?:rekening\s*)?air|sambungan|perumda|tirta", 3))))
 
+PROCESS_ENUM = (r"caco3|caco₃|mgco3|mgco₃|dolomit\w*|batu\s*kapur|limestone|kalsinasi|klinker|clinker|kokas|coke|"
+                r"reduktor|reductant|elektroda|electrode|anoda|anode|n2o|n₂o|asam\s*nitrat|cf4|cf₄|c2f6|c₂f₆|pfc|"
+                r"batubara|coal|antrasit|gas\s*alam|natural\s*gas|\blng\b")
+
+_add(TypeRules("proses", (
+    Rule("process_type", "enum", anchors=(r"jenis\s*proses", r"proses", r"sumber\s*emisi", r"uraian", r"bahan", r"gas", r"jenis"),
+         values=PROCESS_ENUM),
+    Rule("material_name", "text", anchors=(r"nama\s*bahan", r"bahan", r"material", r"gas"), values=PROCESS_ENUM),
+    Rule("quantity_t", "number", anchors=(r"kuantitas", r"jumlah", r"massa", r"berat", r"konsumsi", r"pemakaian", r"emisi\s*gas",
+                                          r"qty", r"tonase"),
+         weak=(r"total",), unit="t", unit_required=True, rng=(0.000001, 1e8), reject=MONEY, primary=True),
+    Rule("carbon_fraction", "number", anchors=(r"kadar\s*(?:karbon|c)\b", r"fraksi\s*(?:karbon|c)\b", r"carbon\s*content",
+                                               r"c\s*content"),
+         rng=(0.01, 100), item=True),
+), item_enum="process_type",
+    hints=((r"kalsinasi|calcination", 4), (r"klinker|clinker", 3), (r"batu\s*kapur|limestone|caco3|dolomit", 2),
+           (r"reduktor|reductant|kokas|elektroda|anoda", 3), (r"\bn2o\b|asam\s*nitrat|nitric\s*acid", 3),
+           (r"\bpfc\b|\bcf4\b|\bc2f6\b|anode\s*effect", 4), (r"neraca\s*bahan\s*proses|emisi\s*proses", 4))))
+
 _add(TypeRules("material", (
     # label dua kata ditelan utuh ("Uraian barang"), supaya kata kedua tidak terbaca sebagai nama material
     Rule("material_name", "text", anchors=(r"nama\s*(?:barang|material|bahan)", r"jenis\s*(?:material|bahan|barang)", r"material",
@@ -317,7 +339,7 @@ _add(TypeRules("material", (
     Rule("see_supplier", "number", anchors=(r"\bsee\b", r"emisi\s*tertanam", r"embedded\s*emissions?", r"intensitas\s*emisi",
                                             r"carbon\s*footprint", r"jejak\s*karbon"), rng=(0, 60), reject=MONEY,
          avoid=(r"langsung", r"direct")),
-    # SEE terpisah (Methodology Act Eq. 57–58) dan kode CN (penentu barang Annex I, Reg. 2025/2083)
+    # SEE terpisah (Methodology Act Eq. 57–58) dan kode CN (penentu barang Annex I, Reg. 2023/956)
     Rule("see_supplier_dir", "number", anchors=(r"see\s*langsung", r"emisi\s*(?:tertanam\s*)?langsung",
                                                 r"(?<!in)direct\s*(?:embedded\s*|specific\s*)?emissions?", r"see\s*,?\s*dir(?:ect)?\b"),
          rng=(0, 60), reject=MONEY, avoid=(r"tidak\s*langsung", r"indirect")),
@@ -334,14 +356,31 @@ _add(TypeRules("material", (
 ), hints=((r"material|bahan\s*baku|bahan\s*kimia", 2), (r"purchase\s*order|\bpo\b", 1.5), (r"sertifikat\s*pemasok|\bsee\b", 3),
           (r"emisi\s*tertanam|embedded", 3), (r"surat\s*jalan", 1), (r"faktur\s*pembelian", 1),
           (r"bahan\s*kimia|kapur|bentonit|kaustik|asam\s*fosfat|garam\s*industri|klinker|semen|baja|aluminium", 2),
-          (r"negara\s*asal|country\s*of\s*origin", 2))))
+          (r"negara\s*asal|country\s*of\s*origin", 2),
+          # rantai pasok TBS/bahan baku: daftar pemasok, perjanjian pasokan, ketertelusuran
+          (r"pemasok|supplier|vendor", 2.5),
+          (r"pasokan|perjanjian\s*(?:jual\s*beli|pasokan|pembelian)|kontrak\s*(?:pasokan|pembelian)|jual\s*beli\s*tbs", 3),
+          (r"(?:pasokan|pembelian|pemasok)\s*(?:\w+\s*){0,2}tbs|tbs\s*(?:pihak\s*ketiga|luar|plasma|dibeli|pembelian)", 4),
+          (r"daftar\s*pemasok|master\s*data\s*pemasok|\btier\s*[123]\b|\bstdb\b|ketertelusuran|traceability", 3),
+          (r"koperasi|\bkud\b|kelompok\s*tani|petani\s*plasma|pekebun|kebun\s*(?:inti|plasma)", 1.5))))
+
+
+# Daftar/perjanjian PASOKAN menyebut "TBS diolah" (pembanding) dan luas kebun PEMASOK; keduanya bukan data produksi atau
+# lahan perusahaan sendiri. Judul yang menyatakan dokumen pasokan menurunkan skor kategori itu (lihat content_scores).
+_SUPPLY_TITLE = (r"pemasok|supplier|vendor|pasokan|perjanjian\s*jual\s*beli|kontrak\s*pembelian|tier\s*[123]",)
+for _c in ("produksi", "lahan", "transport"):
+    RULES[_c] = replace(RULES[_c], negatives=_SUPPLY_TITLE)
+
+ELECTRICITY_PRODUCT = re.compile(r"listrik|electric|\belec\b|energi\s*neto|\bpower\b", re.I)
 
 
 def product_rule(code: str, name: str = "") -> Rule:
+    """Tonase produk; barang listrik (CN 2716) dicatat dalam MWh (Annex IV titik 5 Reg. 2023/956)."""
     anchors = [rf"\b{re.escape(code.lower())}\b"]
     if name and len(name) > 3:
         anchors.append(re.escape(name.lower()))
-    return Rule(f"{code.lower()}_t", "number", anchors=tuple(anchors), unit="t", rng=(0, 1e8),
+    unit = "MWh" if ELECTRICITY_PRODUCT.search(f"{code} {name}") else "t"
+    return Rule(f"{code.lower()}_t", "number", anchors=tuple(anchors), unit=unit, rng=(0, 1e9),
                 reject=MONEY + ("rendemen", "kadar", r"stok\s*awal"))
 
 

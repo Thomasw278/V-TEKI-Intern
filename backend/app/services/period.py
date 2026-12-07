@@ -44,7 +44,7 @@ def factor_map(db: Session, company_id: int) -> tuple[dict[str, Decimal], dict[s
 
 def product_specs(db: Session, company_id: int) -> list[ProductSpec]:
     rows = db.scalars(select(Product).where(Product.company_id == company_id).order_by(Product.id)).all()
-    return [ProductSpec(p.code, p.name, Decimal(p.price_per_kg or 1)) for p in rows]
+    return [ProductSpec(p.code, p.name, Decimal(p.price_per_kg or 1), p.cn_code or "") for p in rows]
 
 
 def activity_table(db: Session, period: ReportingPeriod) -> dict:
@@ -69,11 +69,13 @@ def activity_table(db: Session, period: ReportingPeriod) -> dict:
 def cbam_info(period: ReportingPeriod) -> dict:
     """Data CBAM periode yang tersimpan: verifikasi (Pasal 8) dan harga karbon dibayar (Pasal 9)."""
     return {"verification": period.cbam_verification or {"status": "unverified"},
-            "carbon_price": period.cbam_carbon_price or {"status": "unset", "entries": []}}
+            "carbon_price": period.cbam_carbon_price or {"status": "unset", "entries": []},
+            "certificate": period.cbam_certificate or {"price_eur": None, "obligation_share": None},
+            "year": period.year}
 
 
 def registration(db: Session, company_id: int) -> dict:
-    """Kelengkapan data registrasi operator di registri CBAM (Reg. 2025/2083 Pasal 10(2))."""
+    """Kelengkapan data registrasi operator di registri CBAM (Reg. 2023/956 Pasal 10(2))."""
     c = db.get(Company, company_id)
     mills = db.scalars(select(Facility).where(Facility.company_id == company_id, Facility.type == "pabrik")).all()
     return {
@@ -129,7 +131,7 @@ def analyse(db: Session, period: ReportingPeriod, specs: list[ReqSpec] | None = 
     issues = validate_period(docs, act, period.year, used, specs, pending)
     issues += validate_cbam(act, factors, registration(db, period.company_id))
     issues += grid_issue(db, period.company_id, excluded)
-    reqs = requirements(docs, act.defaults_used, period.year, specs)
+    reqs = requirements(docs, act.defaults_used, period.year, specs, palm=req.company_detection(db, period.company_id)["is_palm"])
     for r in reqs:
         r["exception_pending"] = r["code"] in pending
     return docs, act, issues, reqs
@@ -296,7 +298,7 @@ def insights(db: Session, period: ReportingPeriod, act: ActivityData) -> dict:
 
 
 # ---------------------------------------------------------------------------------------------
-# Data CBAM periode & kesiapan (Reg. (EU) 2023/956 diubah Reg. (EU) 2025/2083)
+# Data CBAM periode & kesiapan (Reg. (EU) 2023/956)
 # ---------------------------------------------------------------------------------------------
 def cbam_readiness(db: Session, period: ReportingPeriod) -> list[dict]:
     """Daftar periksa sebelum angka batas CBAM dibagikan ke deklaran (importir)."""
@@ -339,11 +341,14 @@ def cbam_readiness(db: Session, period: ReportingPeriod) -> list[dict]:
     ]
 
 
-def update_cbam_info(db: Session, period: ReportingPeriod, user: User, verification: dict, carbon_price: dict) -> dict:
+def update_cbam_info(db: Session, period: ReportingPeriod, user: User, verification: dict, carbon_price: dict,
+                     certificate: dict | None = None) -> dict:
     before = cbam_info(period)
     if carbon_price.get("status") != "paid":
         carbon_price = {**carbon_price, "entries": []}
     period.cbam_verification, period.cbam_carbon_price = verification, carbon_price
+    if certificate is not None:
+        period.cbam_certificate = certificate
     mark_changed(period)  # angka hasil kalkulasi memuat data ini → kalkulasi perlu dijalankan ulang
     audit.log(db, user, period.company_id, "period", period.id, "cbam_info",
               f"Data CBAM periode {period.year} diperbarui (verifikasi: {verification.get('status')}, "

@@ -396,7 +396,7 @@ export default function DocumentDetailPage() {
                   <b>{doc.status === "validated" ? t("Sudah diajukan", "Already submitted") : t("Ajukan ke admin peninjau", "Submit to the reviewer")}</b>
                   <p className="small muted">{t("Dengan mengajukan, Anda menyatakan semua angka di atas sesuai dokumen. Angka langsung ikut kalkulasi draf.",
                     "By submitting you confirm every value above matches the document. The figures join draft calculations right away.")}</p>
-                  <Button variant="primary" block style={{ marginTop: 6 }} loading={busy === "val"} disabled={pending || doc.status === "validated"}
+                  <Button variant="primary" className="flame" block style={{ marginTop: 6 }} loading={busy === "val"} disabled={pending || doc.status === "validated"}
                     onClick={() => run("val", () => api<DocumentDetail>(`/api/documents/${doc.id}/validate`, { method: "POST" }), t("Diajukan ke admin peninjau", "Submitted to the reviewer"))}>
                     <IconSend size={15} />{doc.status === "validated" ? t("Menunggu persetujuan", "Awaiting approval") : doc.status === "rejected" ? t("Ajukan ulang", "Resubmit") : t("Semua angka benar, ajukan", "All values correct, submit")}
                   </Button>

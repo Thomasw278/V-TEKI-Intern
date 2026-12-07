@@ -6,6 +6,7 @@ import { IconArrow, IconCalc, IconCheck, IconChevronRight, IconInbox, IconRefres
 import { Button, CountUp, Empty, ErrorBox, Loading, useLoad, useToast } from "@/components/ui";
 import { ExcludedNote } from "@/components/requirements";
 import { InsightList, TrendChart } from "@/components/Insights";
+import { SectorStatus } from "@/components/SectorStatus";
 import { api } from "@/lib/api";
 import { initials, num, when } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -140,6 +141,7 @@ export default function DashboardPage() {
           )}
         </div>
       </header>
+      <SectorStatus compact />
 
       <ExcludedNote items={data.requirements.filter((r) => r.excluded).map((r) => ({
         code: r.code, name: r.name, reason: r.status_reason, set_by: r.status_set_by, set_at: r.status_set_at, source: r.status_source,

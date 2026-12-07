@@ -47,7 +47,7 @@ class Company(TimestampMixin, Base):
     city: Mapped[str | None] = mapped_column(String(100))
     postal_code: Mapped[str | None] = mapped_column(String(10))
     phone: Mapped[str | None] = mapped_column(String(40))
-    # registrasi operator di registri CBAM (Reg. 2025/2083 Pasal 3(31) & 10(2)(a),(c))
+    # registrasi operator di registri CBAM (Reg. 2023/956 Pasal 3(31) & 10(2)(a),(c))
     main_activity: Mapped[str | None] = mapped_column(String(200))     # kegiatan ekonomi utama instalasi
     parent_company: Mapped[str | None] = mapped_column(String(200))    # entitas pengendali / induk
     parent_legal_id: Mapped[str | None] = mapped_column(String(64))    # nomor registrasi induk
@@ -73,6 +73,8 @@ class User(TimestampMixin, Base):
     role: Mapped[str] = mapped_column(String(16), default="company")  # company | admin | superadmin
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # foto profil sebagai data URL (diperkecil di browser ke ±256 px, maks ~60 KB)
+    avatar: Mapped[str | None] = mapped_column(Text)
 
     company: Mapped[Company | None] = relationship(back_populates="users")
 
@@ -95,7 +97,7 @@ class Facility(TimestampMixin, Base):
     capacity_tph: Mapped[Decimal | None] = mapped_column(NUM)  # ton TBS per jam
     soil_type: Mapped[str | None] = mapped_column(String(20))  # mineral | gambut | campuran
     address: Mapped[str | None] = mapped_column(Text)
-    # koordinat instalasi, 6 desimal (Reg. 2025/2083 Pasal 10(2)(b))
+    # koordinat instalasi, 6 desimal (Reg. 2023/956 Pasal 10(2)(b))
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
 
@@ -129,10 +131,12 @@ class ReportingPeriod(TimestampMixin, Base):
     # salinan status kebutuhan efektif saat dikunci ({kode: {status, reason, ...}}); perubahan status
     # setelah itu tidak memengaruhi periode ini. Dikosongkan lagi saat revisi dibuka.
     requirements_snapshot: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
-    # data CBAM periode (Reg. 2025/2083): hasil verifikasi data aktual (Pasal 8) dan harga karbon dibayar (Pasal 9).
+    # data CBAM periode (Reg. 2023/956): hasil verifikasi data aktual (Pasal 8) dan harga karbon dibayar (Pasal 9).
     # Disalin ke hasil kalkulasi saat dihitung, sehingga ikut dibekukan ketika periode dikunci.
     cbam_verification: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     cbam_carbon_price: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    # parameter sertifikat CBAM: harga sertifikat (Pasal 21) & faktor penyesuaian alokasi gratis (Pasal 31)
+    cbam_certificate: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
 
 class DocumentType(Base):

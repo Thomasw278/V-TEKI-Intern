@@ -11,7 +11,7 @@ import type { Factor } from "@/lib/types";
 
 type T = (id: string, en: string) => string;
 
-/** Nilai bawaan prekursor CBAM: hanya dipakai bila ada prekursor Annex I tanpa SEE pemasok (Reg. 2025/2083 Annex IV titik 4.1).
+/** Nilai bawaan prekursor CBAM: hanya dipakai bila ada prekursor Annex I tanpa SEE pemasok (Reg. 2023/956 Annex IV titik 4.1).
  *  Kode per negara asal: prec_def_<sektor>_<dir|indir>_<ISO>, dipakai sebelum nilai bawaan sektor. */
 const SECTORS = ["besi_baja", "aluminium", "semen", "pupuk", "hidrogen"] as const;
 const isPrecursor = (code: string) => code.startsWith("prec_def_");
@@ -28,8 +28,8 @@ const GROUPS = (t: T): { key: string; title: string; codes: string[]; cbam: "in"
   { key: "pome", title: t("Limbah cair (POME)", "Wastewater (POME)"), codes: ["pome_bo", "pome_mcf", "pome_m3_per_t_ffb", "pome_dcod_default", "biogas_ch4_fraction"], cbam: "out",
     note: t("CH₄ tidak termasuk gas rumah kaca CBAM. Dihitung untuk jejak karbon produk.", "CH₄ is not a CBAM greenhouse gas. Counted in the product footprint.") },
   { key: "precursor", title: t("Nilai bawaan prekursor CBAM", "CBAM precursor default values"), codes: [], cbam: "in",
-    note: t("Hanya dipakai bila ada material Annex I (kode CN baja, aluminium, semen, pupuk, hidrogen) dari negara di luar EU ETS tanpa SEE pemasok. Nilai per negara asal dipakai lebih dulu; tanpa itu dipakai nilai sektor. Nilai × (1 + mark-up). Reg. (EU) 2025/2083 Annex IV titik 4.1.",
-      "Only used for Annex I materials (steel, aluminium, cement, fertiliser, hydrogen CN codes) from outside the EU ETS without a supplier SEE. Country-of-origin values are used first; otherwise the sector value. Value × (1 + mark-up). Reg. (EU) 2025/2083 Annex IV point 4.1.") },
+    note: t("Hanya dipakai bila ada material Annex I (kode CN baja, aluminium, semen, pupuk, hidrogen) tanpa SEE pemasok. Nilai per negara asal dipakai lebih dulu; tanpa itu dipakai nilai sektor. Nilai × (1 + mark-up). Reg. (EU) 2023/956 Annex IV titik 4.1.",
+      "Only used for Annex I materials (steel, aluminium, cement, fertiliser, hydrogen CN codes) without a supplier SEE. Country-of-origin values are used first; otherwise the sector value. Value × (1 + mark-up). Reg. (EU) 2023/956 Annex IV point 4.1.") },
   { key: "logistics", title: t("Transportasi & limbah padat", "Transport & solid waste"), codes: ["truck_tkm", "waste_default"], cbam: "out",
     note: t("Transportasi antarlokasi dan pengolahan limbah di luar instalasi tidak termasuk batas CBAM.", "Transport between sites and off-site waste treatment are outside the CBAM boundary.") },
 ];

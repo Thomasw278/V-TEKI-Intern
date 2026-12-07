@@ -174,6 +174,8 @@ def run_extraction(db: Session, doc: Document, layout: DocLayout, type_code: str
             doc.error = "Teks tidak terbaca. Pasang Tesseract OCR untuk dokumen hasil scan, atau isi field secara manual."
         else:
             doc.error = "Tidak ada teks yang terbaca dari gambar. " + PHOTO_TIP
+    elif res.mode == "bukti":
+        doc.error = None  # dokumen bukti (master data pemasok, perjanjian pasokan): tanpa angka, memang disengaja
     elif not res.items:
         doc.error = ("Angka tidak terbaca karena gambar kurang jelas. " + PHOTO_TIP if blurry else
                      "Tidak ada field yang terbaca untuk kategori ini. Pastikan kategorinya benar (ubah di atas), "

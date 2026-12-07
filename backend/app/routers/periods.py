@@ -103,7 +103,7 @@ def put_cbam_info(period_id: int, data: CbamInfoIn, ctx: Ctx = Depends(company_c
     body = data.model_dump(mode="json")
     if body["carbon_price"]["status"] == "paid" and not body["carbon_price"]["entries"]:
         raise HTTPException(422, "Tambahkan minimal satu baris harga karbon, atau pilih status lain")
-    info = update_cbam_info(db, period, ctx.user, body["verification"], body["carbon_price"])
+    info = update_cbam_info(db, period, ctx.user, body["verification"], body["carbon_price"], body.get("certificate"))
     return {**info, "readiness": cbam_readiness(db, period), "locked": False}
 
 

@@ -293,3 +293,49 @@ class TestBenchmarkSmoke(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSupplyAndOcrFixes(unittest.TestCase):
+    """Kasus nyata: dokumen pasokan TBS, NPWP di kop surat, superskrip m³, judul kolom bersatuan, salah baca OCR."""
+
+    def test_npwp_does_not_flip_number_style(self):
+        from app.core.extraction import number_style
+        txt = "NPWP 01.234.567.8-215.000\nBerita acara serah terima limbah dari pihak pertama kepada pihak kedua\nOli bekas 1.506"
+        self.assertEqual(number_style(txt), "id")
+
+    def test_supply_pivot_sums_per_supplier(self):
+        from app.core.extraction import extract
+        from app.core.layout import DocLayout, grid_page
+        rows = [["Daftar Pasokan TBS per Pemasok 2025 (Ton)"], [],
+                ["Bulan", "Kebun Inti", "Koperasi Tani Makmur", "KUD Harapan Baru", "TBS Diolah PKS (Ton)"],
+                ["Januari 2025", "100", "50", "25", "175"], ["Februari 2025", "200", "60", "40", "300"]]
+        res = extract(DocLayout([grid_page(rows, 0)], "xlsx"), "material")
+        got = {it["supplier"].value: it["quantity_t"].value for it in res.items}
+        self.assertEqual(got, {"Kebun Inti": "300", "Koperasi Tani Makmur": "110", "KUD Harapan Baru": "65"})
+
+    def test_supplier_master_is_evidence_without_numbers(self):
+        from app.core.extraction import classify_ranked, extract
+        from app.core.layout import DocLayout, grid_page
+        rows = [["ID_Pemasok", "Nama_Pemasok", "Luas_Kebun_Ha", "Status_ISPO", "No_Sertifikat_RSPO", "No_STDB"],
+                ["PMS-001", "Koperasi Tani Makmur", "1280", "Bersertifikat", "-", "STDB-1"],
+                ["PMS-002", "KUD Harapan Baru", "960", "Belum", "-", "STDB-2"]]
+        lay = DocLayout([grid_page(rows, 0)], "csv")
+        self.assertEqual(classify_ranked(lay.text, "data.csv", "\n".join(" ".join(r) for r in rows[:3]))[0][0], "material")
+        res = extract(lay, "material")
+        self.assertEqual((res.mode, res.items), ("bukti", []))
+
+    def test_tbs_is_not_a_cbam_precursor(self):
+        from decimal import Decimal
+        from app.core.engine import MaterialEntry, precursor_plan
+        rows, _ = precursor_plan([MaterialEntry("TBS (tandan buah segar)", Decimal(100), Decimal(0), "", "", None, None)])
+        self.assertEqual(rows[0]["status"], "excluded")
+
+    def test_ocr_acronym_and_reread_rules(self):
+        from app.core.layout import Word
+        from app.core.ocr import _better, _fix_acronym
+        self.assertEqual(_fix_acronym("COC"), "COD")
+        self.assertEqual(_fix_acronym("DAN"), "DAN")
+        w = lambda t, c: Word(t, 0, 0, 10, 10, c)
+        self.assertTrue(_better(w("82,00", 0.96), w("482,00", 0.9)))
+        self.assertTrue(_better(w("1289.9", 0.7), w("289.9", 0.65)))
+        self.assertFalse(_better(w("4188", 0.95), w("4188 kg", 0.9)))

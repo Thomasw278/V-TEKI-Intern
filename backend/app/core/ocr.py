@@ -297,6 +297,29 @@ def _fix_units(t: str) -> str:
     for rx, rep in _UNIT_FIXES:
         if rx.match(t):
             return rx.sub(rep, t)
+    return _fix_acronym(t)
+
+
+# Istilah teknis dokumen sawit yang sering salah baca satu karakter. Koreksi hanya lewat pasangan karakter yang memang
+# mirip bentuknya, jadi kata biasa tidak berubah: "COC" → "COD", "CP0" → "CPO", "T8S" → "TBS", "PK5" → "PKS".
+_ACRONYMS = ("COD", "BOD", "TSS", "TBS", "CPO", "PKO", "PKS", "POME", "IPAL", "LWBP", "WBP", "NPK", "MOP", "KCL", "HSD",
+             "LPG", "MFO", "PLN", "SNI", "FFB", "OER", "KER", "STDB", "ISPO", "RSPO")
+_CONFUSE = {frozenset(p) for p in ("CD", "OD", "0D", "O0", "QO", "8B", "EB", "5S", "1I", "lI", "PF", "0C", "CG", "KX", "MN")}
+
+
+def _fix_acronym(t: str) -> str:
+    m = re.fullmatch(r"([(\[]?)([A-Za-z0-9]{3,4})([)\]:.,]?)", t)
+    if not m or m.group(2).upper() in _ACRONYMS:
+        return t
+    core = m.group(2)
+    if not core.isupper() and not any(ch.isdigit() for ch in core):
+        return t  # kata biasa ("Coc", "pome") tidak disentuh; hanya token huruf kapital/campur angka
+    for a in _ACRONYMS:
+        if len(a) != len(core):
+            continue
+        diff = [(x, y) for x, y in zip(core, a) if x != y]
+        if len(diff) == 1 and frozenset(diff[0]) in _CONFUSE:
+            return m.group(1) + a + m.group(3)
     return t
 
 
@@ -409,6 +432,161 @@ def _drop_specks(words: list[Word]) -> tuple[list[Word], int]:
     return keep, len(words) - len(keep)
 
 
+# ---------------------------------------------------------------------------------------------- baca ulang baris
+REREAD_H = 32           # tinggi huruf sasaran saat baca ulang (LSTM Tesseract paling akurat ±30–40 px)
+_NUMLIKE = re.compile(r"\d")
+_JUNK_LEAD = re.compile(r"^[1lI|:;i!](?=\d)")
+
+
+def _lines_of(words: list[Word]) -> list[list[Word]]:
+    rows: list[list[Word]] = []
+    for w in sorted(words, key=lambda w: ((w.y0 + w.y1) / 2, w.x0)):
+        cy = (w.y0 + w.y1) / 2
+        for r in rows:
+            ry = sum((x.y0 + x.y1) / 2 for x in r) / len(r)
+            rh = sum(x.y1 - x.y0 for x in r) / len(r)
+            if abs(cy - ry) < 0.55 * max(rh, w.y1 - w.y0):
+                r.append(w)
+                break
+        else:
+            rows.append([w])
+    return [sorted(r, key=lambda w: w.x0) for r in rows]
+
+
+def _better(orig: Word, new: Word) -> bool:
+    """Apakah bacaan ulang `new` jelas lebih lengkap/benar daripada `orig` (aturan konservatif)."""
+    a, b = orig.text, new.text
+    if a == b or new.conf < 0.6:
+        return False
+    a_core, b_core = a.strip(".,;:"), b.strip(".,;:")
+    if not a_core or not b_core:
+        return False
+    # titik dua / garis sel terbaca sebagai "1" atau "|" di depan angka: "1289.9" → "289.9"
+    if _JUNK_LEAD.match(a_core) and a_core[1:] == b_core.lstrip(":;") and new.conf >= 0.6:
+        return True
+    # huruf/angka depan atau belakang yang hilang: "82,00" → "482,00", "Ma" → "Majun", "al" → "Asal"
+    longer = len(b_core) - len(a_core)
+    if 1 <= longer <= 4 and (b_core.endswith(a_core) or b_core.startswith(a_core)) and new.conf >= 0.8:
+        if _NUMLIKE.search(a_core) and not re.fullmatch(r"[\d.,]+[A-Za-z%]{0,4}", b_core):
+            return False  # angka tidak boleh berubah menjadi teks campuran
+        return new.conf >= orig.conf - 0.12
+    return False
+
+
+def _lead_is_colon(img, w: Word) -> bool:
+    """Karakter pertama kata ("1289.9") secara visual adalah titik dua: dua bintik terpisah celah, bukan garis tegak."""
+    import numpy as np
+
+    n = max(1, len(w.text))
+    cw = (w.x1 - w.x0) / n
+    x0, x1 = int(w.x0), int(w.x0 + cw * 0.9)
+    y0, y1 = int(w.y0), int(w.y1)
+    if x1 - x0 < 2 or y1 - y0 < 6:
+        return False
+    a = np.asarray(img.crop((x0, y0, x1, y1)).convert("L"), dtype=np.uint8)
+    dark = a < min(150, int(a.mean() * 0.75))
+    rows = dark.any(axis=1)
+    if rows.sum() == 0:
+        return False
+    idx = np.flatnonzero(rows)
+    runs = np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1)
+    runs = [r for r in runs if r.size >= max(1, (y1 - y0) * 0.06)]
+    h = y1 - y0
+    if len(runs) != 2:
+        return False
+    gap = runs[1][0] - runs[0][-1]
+    # titik dua: dua bintik pendek, celah jelas, keduanya di bawah setengah tinggi huruf
+    return gap >= 0.18 * h and all(r.size <= 0.35 * h for r in runs)
+
+
+def _dedupe_nested(words: list[Word]) -> list[Word]:
+    """Buang potongan kata yang kotaknya berada di dalam kata lain yang memuat teksnya ("lan" di dalam "langsung")."""
+    keep = []
+    for w in words:
+        inside = False
+        for o in words:
+            if o is w or len(o.text) <= len(w.text):
+                continue
+            ix = max(0.0, min(w.x1, o.x1) - max(w.x0, o.x0))
+            iy = max(0.0, min(w.y1, o.y1) - max(w.y0, o.y0))
+            area = max(1.0, (w.x1 - w.x0) * (w.y1 - w.y0))
+            if ix * iy / area >= 0.7 and w.text.lower().strip(".,:;") in o.text.lower():
+                inside = True
+                break
+        if not inside:
+            keep.append(w)
+    return keep
+
+
+def _reread_lines(img, words: list[Word]) -> tuple[list[Word], int]:
+    """Baris yang berisi angka atau kata pendek dibaca ulang dari potongan yang diperbesar ke tinggi huruf ideal.
+    Semua potongan disusun dalam satu gambar → satu panggilan Tesseract. Hasilnya hanya menggantikan kata asli
+    bila jelas lebih lengkap (lihat _better)."""
+    from PIL import Image
+
+    lines = [ln for ln in _lines_of(words) if any(_NUMLIKE.search(w.text) or len(w.text) <= 3 for w in ln)]
+    if not lines:
+        return words, 0
+    crops, metas = [], []
+    for ln in lines[:120]:
+        h = sorted(w.y1 - w.y0 for w in ln)[len(ln) // 2]
+        if h < 6:
+            continue
+        x0 = max(0, int(min(w.x0 for w in ln) - 2.5 * h))
+        x1 = min(img.width, int(max(w.x1 for w in ln) + 1.5 * h))
+        y0 = max(0, int(min(w.y0 for w in ln) - 0.45 * h))
+        y1 = min(img.height, int(max(w.y1 for w in ln) + 0.45 * h))
+        f = REREAD_H / h
+        crop = img.crop((x0, y0, x1, y1))
+        crop = crop.resize((max(1, int(crop.width * f)), max(1, int(crop.height * f))), resample=3)
+        crops.append(crop)
+        metas.append((ln, x0, y0, f))
+    if not crops:
+        return words, 0
+    gap = REREAD_H
+    width = max(c.width for c in crops) + 2 * gap
+    height = sum(c.height + gap for c in crops) + gap
+    sheet = Image.new("L", (width, height), 255)
+    bands = []
+    y = gap
+    for c, m in zip(crops, metas):
+        sheet.paste(c, (gap, y))
+        bands.append((y, y + c.height, m))
+        y += c.height + gap
+    new_words = _run(sheet, 6)
+    replaced = 0
+    # titik dua yang terbaca "1" di depan angka: dibuktikan dari bentuk karakternya, bukan dari keyakinan OCR
+    for i, w in enumerate(words):
+        if _JUNK_LEAD.match(w.text) and re.fullmatch(r".\d[\d.,]*\D{0,4}", w.text) and _lead_is_colon(img, w):
+            cw = (w.x1 - w.x0) / max(1, len(w.text))
+            words[i] = Word(w.text[1:], w.x0 + cw, w.y0, w.x1, w.y1, w.conf)
+            replaced += 1
+    out = list(words)
+    index = {id(w): i for i, w in enumerate(out)}
+    for nw in new_words:
+        cy = (nw.y0 + nw.y1) / 2
+        band = next((b for b in bands if b[0] <= cy <= b[1]), None)
+        if not band:
+            continue
+        ln, x0, y0, f = band[2]
+        # koordinat kembali ke gambar asli
+        bx0, bx1 = (nw.x0 - gap) / f + x0, (nw.x1 - gap) / f + x0
+        by0, by1 = (nw.y0 - band[0]) / f + y0, (nw.y1 - band[0]) / f + y0
+        best, best_ov = None, 0.0
+        for w in ln:
+            ov = min(w.x1, bx1) - max(w.x0, bx0)
+            if ov > best_ov:
+                best, best_ov = w, ov
+        if best is None or best_ov < 0.5 * (best.x1 - best.x0):
+            continue
+        cand = Word(nw.text, min(best.x0, bx0), min(best.y0, by0), max(best.x1, bx1), max(best.y1, by1), nw.conf)
+        if _better(best, cand) and id(best) in index:
+            i = index.pop(id(best))
+            out[i] = cand
+            replaced += 1
+    return _dedupe_nested(out), replaced
+
+
 def ocr_image(img) -> OcrResult | None:
     """OCR berlapis: beberapa mode segmentasi × tingkat pembersihan derau, lalu difusi per posisi kata."""
     from PIL import ImageFilter, ImageOps
@@ -435,6 +613,12 @@ def ocr_image(img) -> OcrResult | None:
     if dropped:
         notes.append(f"Huruf watermark/stempel diabaikan: {dropped}")
     fused, specks = _drop_specks(fused)
+    try:
+        fused, fixed = _reread_lines(clean, fused)
+        if fixed:
+            notes.append(f"{fixed} kata/angka dibaca ulang dengan pembesaran karena terbaca terpotong.")
+    except Exception:  # baca ulang hanya penyempurnaan; kegagalannya tidak boleh menggagalkan OCR
+        log.exception("baca ulang OCR gagal")
     if specks >= 5:
         notes.append(f"{specks} bintik/derau yang terbaca sebagai huruf diabaikan.")
     mean = _mean(fused)

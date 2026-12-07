@@ -87,7 +87,7 @@ export default function KalkulasiPage() {
             ))}
           </div>
         </div>
-        {canRun && <Button variant="primary" onClick={() => run()} loading={running} style={{ alignSelf: "flex-end" }}>{calc ? t("Hitung ulang", "Recalculate") : t("Jalankan kalkulasi", "Run calculation")}</Button>}
+        {canRun && <Button variant="primary" className="flame" onClick={() => run()} loading={running} style={{ alignSelf: "flex-end" }}>{calc ? t("Hitung ulang", "Recalculate") : t("Jalankan kalkulasi", "Run calculation")}</Button>}
       </PageHead>
 
       {runError && <div className="banner bad anim-shake" role="alert"><span className="grow">{runError}</span></div>}

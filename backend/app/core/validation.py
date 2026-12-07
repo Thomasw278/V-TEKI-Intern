@@ -123,10 +123,13 @@ def validate_document(type_code: str | None, fields, confidence: dict, confirmed
     for i, it in enumerate(items):
         pre = f"Baris {i + 1}: " if multi else ""
         ref = (lambda k: f"{i}:{k}") if multi else (lambda k: k)
+        # baris produk non-sawit (product_code/product_t, mis. HRC, klinker) tidak butuh "TBS diolah"
+        non_palm_row = type_code == "produksi" and it.get("product_t") not in (None, "") and not (
+            it.get("cpo_t") not in (None, "") or it.get("pko_t") not in (None, ""))
         for spec in dt.fields:
             v = it.get(spec.key)
             empty = v is None or (isinstance(v, str) and not v.strip())
-            if spec.required and empty:
+            if spec.required and empty and not (non_palm_row and spec.key == "ffb_processed_t"):
                 issues.append(Issue("critical", "FIELD_MISSING", f"{pre}{spec.label} kosong",
                                     f"Field wajib '{spec.label}' belum terisi.", "field", ref(spec.key)))
                 continue
@@ -204,6 +207,9 @@ SUB_REQUIREMENTS: dict[str, list[tuple[str, str, str, bool]]] = {
                   ("distance_km", "Jarak tempuh (opsi ton-km)", "Rute / invoice ekspedisi", False)],
     "b3": [("mass_t", "Limbah B3 dikirim", "Manifest limbah B3", True),
            ("treatment", "Metode pengolahan", "Berita acara pengolahan", False)],
+    "proses": [("quantity_t", "Kuantitas bahan proses / gas", "Neraca bahan proses, log pengukuran gas", True),
+               ("process_type", "Jenis proses (CaCO3, MgCO3, dolomit, reduktor, N2O, CF4, C2F6)", "Neraca bahan proses", True),
+               ("carbon_fraction", "Kadar karbon reduktor/elektroda", "Sertifikat analisis lab", False)],
     "air": [("water_m3", "Pengambilan air", "Meter air / tagihan PDAM", True),
             ("source", "Sumber air", "Izin pengambilan air", False)],
 }
@@ -219,8 +225,12 @@ def _months_covered(docs: list[DocInput], year: int | None) -> set[int]:
     return months
 
 
+# Perusahaan non-sawit: produksi cukup tonase tiap produk (tidak perlu TBS diolah / CPO / PKO)
+NON_PALM_PRODUKSI = [("_products", "Produksi tiap produk", "Rekap produksi / tiket timbangan", True)]
+
+
 def requirements(docs: list[DocInput], defaults_used: dict[str, str] | None = None, year: int | None = None,
-                 specs: list[ReqSpec] | None = None) -> list[dict]:
+                 specs: list[ReqSpec] | None = None, palm: bool = True) -> list[dict]:
     defaults_used = defaults_used or {}
     out = []
     for dt in specs if specs is not None else default_specs():
@@ -228,9 +238,14 @@ def requirements(docs: list[DocInput], defaults_used: dict[str, str] | None = No
         counted = [x for x in mine if x.status in COUNTED_STATUSES]
         pending = [x for x in mine if x.status in ("uploaded", "processing", "needs_review")]
         subs = []
-        for key, label, hint, req in SUB_REQUIREMENTS.get(dt.code, []):
+        sub_specs = NON_PALM_PRODUKSI if dt.code == "produksi" and not palm else SUB_REQUIREMENTS.get(dt.code, [])
+        for key, label, hint, req in sub_specs:
             detail = ""
-            if key == "_months":
+            if key == "_products":
+                has = lambda xs: any(re.search(r"_t$", k) and k != "ffb_processed_t" and v not in (None, "")  # noqa: E731
+                                     for x in xs for it in x.all_items for k, v in it.items())
+                st = "complete" if has(counted) else "in_review" if has(pending) else "missing"
+            elif key == "_months":
                 got = _months_covered(counted, year)
                 pend = _months_covered(pending, year) - got
                 st = "complete" if len(got) >= 12 else "partial" if got else ("in_review" if pend else "missing")
@@ -388,7 +403,7 @@ def validate_period(
                                 "Bila dokumen itu rekap dari tagihan yang sama, kWh terhitung ganda: hapus salah satu.",
                                 "document", str(xs[-1].id)))
 
-    # Prekursor tanpa SEE pemasok: barang Annex I memakai nilai bawaan + mark-up (Reg. 2025/2083 Annex IV titik 4.1);
+    # Prekursor tanpa SEE pemasok: barang Annex I memakai nilai bawaan + mark-up (Reg. 2023/956 Annex IV titik 4.1);
     # material tanpa kode CN belum bisa dipastikan, jadi masih dihitung nol bila SEE-nya juga kosong.
     if "material" not in act.excluded:
         plan, _ = precursor_plan(act.materials)
@@ -439,7 +454,7 @@ def validate_period(
 
 
 # ---------------------------------------------------------------------------------------------
-# Kesiapan data CBAM — Reg. (EU) 2023/956 diubah Reg. (EU) 2025/2083 (Pasal 8, 9, 10; Annex IV titik 3 & 4.1)
+# Kesiapan data CBAM — Reg. (EU) 2023/956 (Pasal 8, 9, 10; Annex IV titik 3 & 4.1)
 # ---------------------------------------------------------------------------------------------
 def validate_cbam(act: ActivityData, factors: dict[str, Decimal], registration: dict) -> list[Issue]:
     """Isu yang menghalangi angka batas CBAM dipakai deklaran. `registration` = data Pasal 10(2) perusahaan."""

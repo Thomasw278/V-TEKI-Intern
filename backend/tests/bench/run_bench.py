@@ -82,7 +82,7 @@ def score_items(truth: list[dict], got: list[dict]) -> tuple[int, int, int, list
                 spurious += 1
                 errs.append(f"item{ti}.{k}: angka nyasar {gv!r}")
     for gi, g in enumerate(got):
-        if gi not in used and truth:
+        if gi not in used:  # termasuk dokumen bukti (kunci kosong): angka apa pun = nyasar
             extra = [k for k in g if k in ADDITIVE]
             if extra:
                 spurious += len(extra)

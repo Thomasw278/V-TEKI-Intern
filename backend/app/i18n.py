@@ -237,12 +237,12 @@ EXACT: dict[str, str] = {
     'Pengolahan limbah di luar instalasi tidak termasuk batas CBAM': 'Off-site waste treatment is outside the CBAM boundary',
     'Transportasi antarlokasi tidak termasuk batas CBAM': 'Transport between sites is outside the CBAM boundary',
     'Em = AD × EF × OF; AD = FQ × NCV (Eq. 5–6), EF per liter = NCV × EF × ρ, OF = 1': 'Em = AD × EF × OF; AD = FQ × NCV (Eq. 5–6), EF per litre = NCV × EF × ρ, OF = 1',
-    # Reg. (EU) 2025/2083 — prekursor, verifikasi, harga karbon, registrasi
+    # Reg. (EU) 2023/956 — prekursor, verifikasi, harga karbon, registrasi
     'Prekursor — langsung (EE_InpMat,dir)': 'Precursors — direct (EE_InpMat,dir)',
     'Prekursor — tidak langsung (EE_InpMat,indir)': 'Precursors — indirect (EE_InpMat,indir)',
     'Σ M_i × SEE_i,dir (Eq. 60) · hanya barang Annex I asal non-EU ETS': 'Σ M_i × SEE_i,dir (Eq. 60) · Annex I goods from non-EU ETS origins only',
-    'BBM alat bergerak, kendaraan & sumber di kebun': 'Mobile machinery, vehicle & plantation fuel',
-    'Alat bergerak dan sumber di luar pabrik (kebun) tidak termasuk batas sistem instalasi CBAM': 'Mobile machinery and sources outside the mill (plantation) are outside the CBAM installation boundary',
+    'BBM alat bergerak, kendaraan & sumber di luar instalasi': 'Fuel for mobile machinery, vehicles & sources outside the installation',
+    'Alat bergerak (kendaraan, alat berat tambang) dan sumber di luar pabrik (mis. kebun) tidak termasuk batas sistem instalasi CBAM': 'Mobile machinery (vehicles, quarry equipment) and sources outside the plant (e.g. plantation) are outside the CBAM installation boundary',
     'Bukan barang Annex I CBAM': 'Not an Annex I CBAM good',
     'Kode CN kosong atau kurang dari 4 digit': 'CN code empty or shorter than 4 digits',
     'Kode CN dikecualikan dari Annex I (skrap, ferro-alloy lain, atau 3105 60)': 'CN code excluded from Annex I (scrap, other ferro-alloys, or 3105 60)',
@@ -302,6 +302,49 @@ EXACT: dict[str, str] = {
     'Tambahkan minimal satu baris harga karbon, atau pilih status lain': 'Add at least one carbon price row, or choose another status',
     'Emisi yang dikenai harga karbon melebihi emisi tertanam batas CBAM; periksa kembali angkanya': 'Emissions covered by the carbon price exceed the CBAM-boundary embedded emissions; check the figures',
     'Kode CN material': 'Material CN code',
+    "Kode CN hanya berisi angka, spasi, atau titik (mis. 7208 51 20)": "A CN code may only contain digits, spaces or dots (e.g. 7208 51 20)",
+    "Kode CN harus 4–10 digit (HS 6 digit atau CN 8 digit)": "A CN code must have 4–10 digits (6-digit HS or 8-digit CN)",
+    "Format foto harus PNG, JPEG, atau WebP": "The photo must be PNG, JPEG or WebP",
+    "Periode sudah dikunci. Buka revisi untuk menambah dokumen.": "The period is locked. Open a revision to add documents.",
+    "Otomatis: produk sawit tidak punya emisi proses industri (kalsinasi, reduktor, N2O, PFC)":
+        "Automatic: palm products have no industrial process emissions (calcination, reductants, N2O, PFCs)",
+    "Otomatis: kategori khusus kebun/pabrik sawit, tidak ada produk sawit (sektor dideteksi dari kode CN produk)":
+        "Automatic: palm plantation/mill category, and there are no palm products (sector detected from product CN codes)",
+    # ---- sektor CBAM, sertifikat, status cakupan (Reg. 2023/956)
+    "Semen": "Cement", "Listrik": "Electricity", "Pupuk": "Fertilisers", "Besi & baja": "Iron & steel",
+    "Hidrogen": "Hydrogen", "Kelapa sawit (CPO/PKO)": "Palm oil (CPO/PKO)",
+    "Emisi proses industri": "Industrial process emissions",
+    "Emisi proses (kalsinasi, reduktor, N₂O, PFC)": "Process emissions (calcination, reductants, N₂O, PFCs)",
+    "Neraca bahan proses: karbonat yang dikalsinasi, reduktor/elektroda karbon, pengukuran N2O, PFC (CF4/C2F6).":
+        "Process mass balance: calcined carbonates, carbon reductants/electrodes, N2O measurements, PFCs (CF4/C2F6).",
+    "SEE pemasok langsung": "Supplier SEE (direct)", "SEE pemasok tidak langsung": "Supplier SEE (indirect)",
+    "Produksi tiap produk": "Production per product",
+    "Faktur / sertifikat pemasok (penentu barang Annex I CBAM)": "Invoice / supplier certificate (determines CBAM Annex I goods)",
+    "Sertifikat analisis lab": "Lab analysis certificate",
+    "Σ M_i × SEE_i,dir (Eq. 60) · hanya barang Annex I (prekursor relevan)": "Σ M_i × SEE_i,dir (Eq. 60) · Annex I goods only (relevant precursors)",
+    "Reg. (EU) 2023/956 · Pasal 7 & Annex II, IV (titik 2, 3, 4.1, 4.3) · 1 sertifikat = 1 t CO2e (Pasal 3 angka 24)":
+        "Reg. (EU) 2023/956 · Art. 7 & Annexes II, IV (points 2, 3, 4.1, 4.3) · 1 certificate = 1 t CO2e (Art. 3(24))",
+    "1 sertifikat = 1 t CO2e (Pasal 3 angka 24)": "1 certificate = 1 t CO2e (Art. 3(24))",
+    "maks. 1/3 sertifikat yang dibeli tahun sebelumnya (Pasal 23)": "max. 1/3 of the certificates bought in the previous year (Art. 23)",
+    "sertifikat tersisa dari tahun sebelum tahun lalu dibatalkan tiap 1 Juli (Pasal 24)":
+        "certificates left over from the year before last are cancelled every 1 July (Art. 24)",
+    "Data aktual instalasi (Pasal 7(2)(a)). Wajib diverifikasi verifikator terakreditasi sebelum dipakai deklaran (Pasal 8(1)). Klaim harga karbon yang benar-benar dibayar hanya untuk data aktual (Pasal 9(1)).":
+        "Actual installation data (Art. 7(2)(a)). Must be verified by an accredited verifier before a declarant uses it (Art. 8(1)). A claim for carbon price actually paid is only possible with actual data (Art. 9(1)).",
+    "Masa transisi (sampai 31 Des 2025): importir hanya melapor triwulanan, belum menyerahkan sertifikat (Pasal 32–35).":
+        "Transitional period (until 31 Dec 2025): importers only report quarterly and do not yet surrender certificates (Arts. 32–35).",
+    "Produk bukan barang Annex I: angka ini ilustrasi sukarela, bukan kewajiban.":
+        "Products are not Annex I goods: these figures are a voluntary illustration, not an obligation.",
+    "Isi harga sertifikat CBAM agar harga karbon yang dibayar bisa dikonversi menjadi pengurangan sertifikat (Pasal 9).":
+        "Enter the CBAM certificate price so the carbon price paid can be converted into a certificate reduction (Art. 9).",
+    "N2O hanya dihitung CBAM untuk produksi pupuk": "CBAM counts N2O only for fertiliser production",
+    "Semua produk termasuk barang Annex I Reg. 2023/956: hasil ini dipakai importir UE untuk deklarasi CBAM.":
+        "All products are Annex I goods under Reg. 2023/956: EU importers use these results for their CBAM declaration.",
+    "SIMULASI — produk (mis. CPO/PKO, HS 1511/1513) bukan barang Annex I Reg. 2023/956, sehingga saat ini tidak dikenai CBAM. Perhitungan memakai metode Annex IV sebagai latihan kesiapan bila cakupan CBAM diperluas atau diminta pembeli.":
+        "SIMULATION — the products (e.g. CPO/PKO, HS 1511/1513) are not Annex I goods under Reg. 2023/956, so CBAM does not currently apply. The calculation uses the Annex IV method as a readiness exercise in case CBAM scope is extended or a buyer requests it.",
+    "Produk bukan barang Annex I CBAM (produk sawit — pelaporan CBAM sukarela)":
+        "Products are not CBAM Annex I goods (palm products — voluntary CBAM reporting)",
+    "Barang listrik (CN 2716): isi 'ton' produk dengan MWh listrik yang diekspor. Emisi tertanam = emisi langsung pembangkitan per MWh (Annex IV titik 5 Reg. 2023/956); tidak ada emisi tidak langsung maupun prekursor. Data aktual hanya boleh dipakai bila ada perjanjian jual-beli listrik langsung dengan pembangkit dan kapasitas interkoneksi yang ditetapkan; selain itu pakai nilai bawaan faktor emisi jaringan negara asal.":
+        "Electricity goods (CN 2716): enter the exported MWh in the product's 'tonnes' field. Embedded emissions = direct generation emissions per MWh (Annex IV point 5, Reg. 2023/956); there are no indirect or precursor emissions. Actual data may only be used with a direct power purchase agreement with the generator and allocated interconnection capacity; otherwise use the default grid emission factor of the country of origin.",
 }
 
 STATUS_EN = {"Wajib": "Required", "Opsional": "Optional", "Tidak berlaku": "Not applicable"}
@@ -314,6 +357,21 @@ TITLE = frozenset({"title"})
 METRIC = frozenset({"metric"})
 SUMMARY = frozenset({"summary"})
 _P: list[tuple] = [
+    (r"Value error, (.+)", lambda m: translate(m[1])),
+    (r"Sektor CBAM: (.+)", lambda m: "CBAM sector: " + re.sub(r"\(dari (\d+) produk\)", r"(from \1 products)",
+        ", ".join(EXACT.get(x.split(" (")[0], x.split(" (")[0]) + (" (" + x.split(" (", 1)[1] if " (" in x else "") for x in m[1].split(", ")))),
+    (r"Sektor perusahaan '(.+)', tetapi kode CN produk menunjukkan sektor CBAM (.+)\.",
+     lambda m: f"The company sector is '{translate(m[1])}', but the product CN codes point to the CBAM sector {translate(m[2])}."),
+    (r"Hanya (.+) yang termasuk barang Annex I\. (.+) bukan barang Annex I: angkanya simulasi/kesiapan, bukan kewajiban\.",
+     r"Only \1 are Annex I goods. \2 are not Annex I goods: their figures are a simulation/readiness exercise, not an obligation."),
+    (r"Emisi tidak langsung \(([\d.,]+) t\) tidak dijumlahkan ke SEE barang sektor (.+) — hanya semen dan pupuk yang memasukkan emisi tidak langsung\. Nilainya tetap dilaporkan sebagai informasi\.",
+     lambda m: f"Indirect emissions ({m[1]} t) are not added to the SEE of {', '.join(translate(x) for x in m[2].split(', '))} goods — only cement and fertilisers include indirect emissions. The value is still reported for information."),
+    (r"(\d+) material tanpa kode CN dihitung konservatif sebagai prekursor\. Isi kode CN supaya material yang bukan barang Annex I dikeluarkan dari EE_InpMat\.",
+     r"\1 materials without a CN code are conservatively counted as precursors. Enter CN codes so non-Annex I materials are removed from EE_InpMat."),
+    (r"31 Mei (\d{4})", r"31 May \1"),
+    (r"Otomatis: sektor (.+) umumnya punya emisi proses",
+     lambda m: f"Automatic: the {', '.join(translate(x) for x in m[1].split(', '))} sector usually has process emissions"),
+    (r"30 Jun (\d{4})", r"30 Jun \1"),
     (r"Baris (\d+): (.+)", lambda m: f"Row {m[1]}: {translate(m[2])}"),
     (r"(.+) kosong", lambda m: f"{translate(m[1])} is empty", TITLE),
     (r"Field wajib '(.+)' belum terisi\.", lambda m: f"Required field '{translate(m[1])}' is empty."),
@@ -455,7 +513,7 @@ _P: list[tuple] = [
     (r"Berasal dari ([A-Z]{2}) \(EU ETS atau terhubung penuh\): .+",
      r"Originates in \1 (EU ETS or fully linked): already covered by the EU ETS and not counted again (Annex IV point 3, recital 18)"),
     (r"Kode CN (\d+) kurang lengkap; .+", r"CN code \1 is incomplete; enter 8 digits to confirm Annex I status"),
-    (r"Tanah liat kaolin yang tidak dikalsinasi .+", "Non-calcined kaolinic clay is excluded from Annex I (Reg. 2025/2083 Art. 1 point 28). Write 'calcined' in the material name if it is calcined."),
+    (r"Tanah liat kaolin yang tidak dikalsinasi .+", "Non-calcined kaolinic clay is excluded from Annex I (Reg. 2023/956 Art. 1 point 28). Write 'calcined' in the material name if it is calcined."),
     (r"Belum diisi: (.+)\. Data ini diminta .+", r"Missing: \1. Requested when the operator registers in the CBAM registry (Art. 10(2))."),
     (r"Data CBAM periode (\d+) diperbarui .+", r"CBAM data for period \1 updated", SUMMARY),
     (r"(\d+) pabrik dengan koordinat 6 desimal\.", r"\1 mill(s) with 6-decimal coordinates."),
@@ -478,7 +536,8 @@ PATTERNS = [(re.compile(rf"^{t[0]}$", re.S), t[1], t[2] if len(t) > 2 else None)
 
 # Kunci JSON yang nilainya boleh diterjemahkan (nilai milik pengguna tidak pernah cocok persis dengan kamus)
 KEYS = {"detail", "message", "title", "name", "note", "label", "hint", "description", "scope", "error", "summary", "reason",
-        "metric", "formula", "factor", "activity", "notes", "fields", "warnings", "defaults_used", "user"}
+        "metric", "formula", "factor", "activity", "notes", "fields", "warnings", "defaults_used", "user",
+        "basis", "determination_note", "repurchase_limit", "cancellation", "declaration_surrender", "repurchase_request", "unit", "msg"}
 
 
 _KEY: list[str | None] = [None]

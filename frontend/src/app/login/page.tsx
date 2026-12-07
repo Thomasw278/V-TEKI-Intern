@@ -58,7 +58,7 @@ export default function LoginPage() {
           </div>
         </div>
         {error && <div className="banner bad anim-shake" role="alert">{error}</div>}
-        <Button type="submit" variant="primary" size="lg" block loading={busy}>{t("Masuk", "Sign in")}</Button>
+        <Button type="submit" variant="primary" className="flame" size="lg" block loading={busy}>{t("Masuk", "Sign in")}</Button>
       </form>
       <hr style={{ margin: "28px 0 20px" }} />
       <div className="stack tight">

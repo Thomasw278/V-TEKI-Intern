@@ -152,7 +152,11 @@ def build_xlsx(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes
     cb = res.get("cbam")
     if cb:
         # pembanding menurut batas CBAM (Reg. (EU) 2023/956 Annex IV): hanya instalasi, hanya CO2, alokasi massa
-        rows_cb = [[ln["name"], {"direct": "Langsung", "indirect": "Tidak langsung", "precursor": "Prekursor"}.get(ln["kind"], ln["kind"]),
+        sc = cb.get("scope") or {}
+        rows_cb = [["Status CBAM", {"mandatory": "WAJIB (barang Annex I)", "mixed": "SEBAGIAN wajib",
+                                    "simulation": "SIMULASI (bukan barang Annex I)"}.get(sc.get("status"), "-"),
+                    "-", "-", None, sc.get("note", "")]] if sc else []
+        rows_cb += [[ln["name"], {"direct": "Langsung", "indirect": "Tidak langsung", "precursor": "Prekursor"}.get(ln["kind"], ln["kind"]),
                     ln["formula"], ln["calc"], ln["value_t"], "Masuk batas CBAM"] for ln in cb.get("lines", [])]
         rows_cb += [[o["name"], "-", "-", "-", o["value_t"], f"Di luar batas: {o['reason']}"] for o in cb.get("outside", [])]
         rows_cb += [["Total emisi tertanam (batas CBAM)", "-", "SEE = (AttrEm + Σ M·SEE) / AL", "-", cb.get("embedded_total_t"), "Dibulatkan ke ton utuh"]]
@@ -175,8 +179,8 @@ def build_xlsx(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes
                      pr["see_indir"], pr["emb_dir_t"], pr["emb_indir_t"],
                      "; ".join(x for x in [pr["reason"], _basis(pr.get("default_basis")), *pr["notes"]] if x)]
                     for pr in cb["precursors"]],
-                   caption=("Prekursor (EE_InpMat) — hanya barang Annex I asal non-EU ETS",
-                            "Reg. (EU) 2025/2083 Annex IV titik 3 & 4.1 · recital 18"),
+                   caption=("Prekursor (EE_InpMat) — barang Annex I yang relevan",
+                            "Reg. (EU) 2023/956 Annex IV titik 3 & 4.1"),
                    formats={5: T3, 8: "0.00000", 9: "0.00000", 10: T3, 11: T3}, widths={1: 30, 12: 60}, wrap={12})
         facs = db.scalars(select(Facility).where(Facility.company_id == company.id).order_by(Facility.id)).all()
         ver, cp = cb.get("verification") or {}, cb.get("carbon_price") or {}
@@ -202,8 +206,39 @@ def build_xlsx(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes
                f"{e.get('certifier_name') or '-'} ({e.get('certifier_contact') or '-'})"] for e in cp.get("entries", [])],
         ]
         _sheet(wb, "Data CBAM", ["Kelompok", "Item", "Nilai"], info_rows,
-               caption=("Data operator, verifikasi, dan harga karbon", "Reg. (EU) 2023/956 diubah Reg. (EU) 2025/2083"),
+               caption=("Data operator, verifikasi, dan harga karbon", "Reg. (EU) 2023/956"),
                formats={3: "#,##0.00"}, widths={1: 30, 2: 36, 3: 80}, wrap={3})
+        ce = cb.get("certificates")
+        if ce:
+            price = ce.get("price_eur")
+            cert_rows = [
+                ["Ringkasan", "Satuan", ce["unit"]],
+                ["", "Tahun periode", ce.get("year") or "-"],
+                ["", "Status", "Wajib bagi importir (barang Annex I)" if ce["mandatory"] else "Ilustrasi sukarela (bukan barang Annex I)"],
+                ["Perhitungan (Pasal 6(2)(c))", "1. Emisi tertanam = sertifikat sebelum penyesuaian", ce["gross"]],
+                ["", "2. Porsi kewajiban setelah alokasi gratis (Pasal 31)",
+                 f"{ce['obligation_share'] * 100:.1f}% ({'diisi manual' if ce['obligation_share_source'] == 'manual' else 'jadwal tahunan'})"],
+                ["", "3. Setelah penyesuaian Pasal 31", ce["adjusted"]],
+                ["", "4. Pengurangan harga karbon dibayar (Pasal 9)", ce["price_reduction"]],
+                ["", "5. Sertifikat yang diserahkan importir", ce["net"]],
+                ["Biaya (Pasal 21)", "Harga sertifikat (EUR)", price if price is not None else "Belum diisi"],
+                ["", "Perkiraan biaya bersih (EUR)", ce.get("cost_eur") if ce.get("cost_eur") is not None else "-"],
+                ["", "Biaya tanpa penyesuaian (EUR)", ce.get("cost_gross_eur") if ce.get("cost_gross_eur") is not None else "-"],
+                ["Saldo triwulan (Pasal 22(2))", "Minimum akhir T1 · T2 · T3 · T4", " · ".join(f"{q:,}" for q in ce["quarterly_min"])],
+                ["Tenggat", "Deklarasi & penyerahan (Pasal 6, 22)", ce["deadlines"].get("declaration_surrender") or "-"],
+                ["", "Permintaan pembelian kembali (Pasal 23)", f"{ce['deadlines'].get('repurchase_request') or '-'} · {ce['deadlines']['repurchase_limit']}"],
+                ["", "Pembatalan (Pasal 24)", ce["deadlines"]["cancellation"]],
+                *[["Catatan" if i == 0 else "", "", n] for i, n in enumerate(ce.get("notes") or [])],
+            ]
+            _sheet(wb, "Sertifikat CBAM", ["Kelompok", "Item", "Nilai"], cert_rows,
+                   caption=("Estimasi sertifikat CBAM — 1 sertifikat = 1 t CO2e", "Reg. (EU) 2023/956 Pasal 3(24), 6, 9, 21–24, 31"),
+                   formats={3: "#,##0.##"}, widths={1: 28, 2: 50, 3: 60}, wrap={3})
+            _sheet(wb, "Sertifikat per produk", ["Kode", "Produk", "Produksi (t)", "Sertifikat per t produk",
+                                                 "Total sebelum penyesuaian", "Setelah Pasal 31"],
+                   [[p_["code"], p_["name"], p_["tonnes"], p_["certificates_per_t"], p_["gross"], p_["adjusted"]]
+                    for p_ in ce["per_product"]],
+                   caption=("Sertifikat CBAM per produk", "Sertifikat per t produk = SEE total (t CO2e/t)"),
+                   formats={3: T3, 4: "0.00000", 5: "#,##0", 6: "#,##0"}, widths={2: 30})
     _sheet(wb, "Faktor emisi", ["Kode", "Nilai", "Satuan", "Status", "Versi", "Sumber"], [
         [k, float(v["value"]), v["unit"], "Disetujui" if v["status"] == "approved" else "Draf", v["version"], v["source"]]
         for k, v in (calc.factors_snapshot or {}).items()
@@ -235,7 +270,7 @@ def _txt(parent: ET.Element, tag: str, value, **attrs) -> ET.Element:
 def build_xml(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes:
     """Komunikasi emisi tertanam dari operator ke deklaran CBAM, memakai angka BATAS CBAM.
 
-    Mengikuti isi yang diminta Reg. (EU) 2023/956 sebagaimana diubah Reg. (EU) 2025/2083: identitas operator dan
+    Mengikuti isi yang diminta Reg. (EU) 2023/956: identitas operator dan
     instalasi (Pasal 10(2)), SEE langsung/tidak langsung per barang (Annex IV titik 3), prekursor yang dihitung dan
     dikeluarkan beserta metodenya (Annex V titik 2(e), Annex VI titik 2(k)(iii)), status verifikasi (Pasal 8(1)), dan
     harga karbon dibayar (Pasal 9, 10(5)(d)). Jejak karbon produk (kebun → pabrik) TIDAK ditulis di sini karena di luar
@@ -249,7 +284,7 @@ def build_xml(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes:
     cb = (calc.result or {}).get("cbam") or {}
     root = ET.Element("EmissionsCommunication", {
         "version": "2.0", "status": "final" if period.status == "locked" else "draft",
-        "basis": "Regulation (EU) 2023/956 as amended by Regulation (EU) 2025/2083",
+        "basis": "Regulation (EU) 2023/956",
     })
 
     op = ET.SubElement(root, "Operator")
@@ -343,6 +378,29 @@ def build_xml(db: Session, period: ReportingPeriod, calc: Calculation) -> bytes:
                          ("EffectivePriceEURPerTonne", "effective_eur_per_t"), ("PaidEUR", "paid_eur"),
                          ("Evidence", "evidence"), ("CertifiedBy", "certifier_name"), ("CertifierContact", "certifier_contact")]:
             _txt(it, tag, e.get(key) if e.get(key) is not None else "")
+
+    if cb.get("scope"):
+        sce = ET.SubElement(root, "CBAMScope", status=cb["scope"]["status"])
+        sce.text = cb["scope"]["note"]
+    ce = cb.get("certificates")
+    if ce:
+        cel = ET.SubElement(root, "CBAMCertificates", unit="1 certificate = 1 tCO2e (Art. 3(24))",
+                            mandatory=str(ce["mandatory"]).lower())
+        _txt(cel, "ReportingYear", ce.get("year") or "")
+        _txt(cel, "GrossCertificates", ce["gross"])
+        _txt(cel, "ObligationShare", f"{ce['obligation_share']:.4f}", source=ce["obligation_share_source"], basis="Art. 31")
+        _txt(cel, "AdjustedCertificates", ce["adjusted"])
+        _txt(cel, "CarbonPriceReduction", f"{ce['price_reduction']:.2f}", basis="Art. 9")
+        _txt(cel, "NetCertificates", ce["net"])
+        if ce.get("price_eur") is not None:
+            _txt(cel, "CertificatePriceEUR", f"{ce['price_eur']:.2f}", basis="Art. 21")
+            _txt(cel, "EstimatedCostEUR", f"{ce.get('cost_eur') or 0:.2f}")
+        q = ET.SubElement(cel, "QuarterlyMinimumHolding", basis="Art. 22(2)")
+        for i, v in enumerate(ce["quarterly_min"], 1):
+            _txt(q, "Quarter", v, n=i)
+        for p_ in ce["per_product"]:
+            _txt(cel, "Good", p_["gross"], code=p_["code"], certificatesPerTonne=f"{p_['certificates_per_t']:.5f}",
+                 adjusted=p_["adjusted"])
 
     outside = ET.SubElement(root, "OutsideBoundary", note="Informational only; not part of embedded emissions")
     for o in cb.get("outside", []):

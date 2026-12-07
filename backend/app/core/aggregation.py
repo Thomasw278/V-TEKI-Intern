@@ -9,7 +9,10 @@ import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from .engine import D0, ActivityData, FuelEntry, MaterialEntry, ProductInput, WasteEntry, d
+from .catalog import product_sector
+from .engine import (
+    D0, PROCESS_LABELS, ActivityData, FuelEntry, MaterialEntry, ProcessEntry, ProductInput, WasteEntry, d,
+)
 
 COUNTED_STATUSES = ("validated", "approved")
 PEAT_RE = re.compile(r"gambut|peat|organosol|histosol", re.I)
@@ -41,6 +44,7 @@ class ProductSpec:
     code: str
     name: str
     price: Decimal
+    cn_code: str = ""
 
 
 def _num(fields: dict, key: str) -> Decimal:
@@ -177,7 +181,8 @@ def build_activity(
         if other in tonnes and _num(it, "product_t"):
             tonnes[other] += _num(it, "product_t")
             trace("produksi", f"Produksi {other}", _num(it, "product_t"), "t", x, i)
-    act.products = [ProductInput(p.code.upper(), p.name, tonnes[p.code.upper()], d(p.price)) for p in products]
+    act.products = [ProductInput(p.code.upper(), p.name, tonnes[p.code.upper()], d(p.price), p.cn_code or "",
+                                 product_sector(p.cn_code)) for p in products]
     act.ffb_processed_t = ffb
 
     # POME (tidak berlaku → tidak ada nilai bawaan; data tidak tersedia → nilai bawaan literatur)
@@ -253,6 +258,21 @@ def build_activity(
             note = f"SEE {fmt_see(see_dir, see_indir, see)}" + (f" · CN {cn}" if cn else "")
             trace("material", name, q, "t", x, i, note)
 
+    # Emisi proses industri
+    for x, i, it in rows("proses"):
+        q = _num(it, "quantity_t")
+        kind = process_kind(_txt(it, "process_type") + " " + _txt(it, "material_name"))
+        if q > 0 and kind:
+            cf = _num(it, "carbon_fraction") if _given(it, "carbon_fraction") else None
+            if cf is not None and cf > 1:  # ditulis persen (mis. 85)
+                cf = cf / 100
+            act.processes.append(ProcessEntry(kind, q, cf, _txt(it, "material_name")))
+            note = "" if kind != "karbon" or cf is not None else "kadar C belum diisi → nilai bawaan 0,85"
+            trace("proses", PROCESS_LABELS[kind], q, "t", x, i, note)
+        elif q > 0:
+            trace("proses", "Jenis proses tidak dikenali", q, "t", x, i, "isi jenis proses: CaCO3/MgCO3/dolomit/"
+                  "reduktor/N2O/CF4/C2F6")
+
     # Air (bukti pendukung, tidak masuk emisi)
     for x, i, it in rows("air"):
         w = _num(it, "water_m3")
@@ -260,3 +280,23 @@ def build_activity(
             trace("air", f"Air {_txt(it, 'source')}".strip(), w, "m3", x, i)
 
     return act
+
+
+_PROCESS_PATTERNS = (
+    ("c2f6", r"c2f6|heksafluoro|hexafluoro"),
+    ("cf4", r"cf4|tetrafluoro"),
+    ("n2o", r"n2o|dinitrogen|nitrous|asam\s*nitrat|nitric"),
+    ("dolomit", r"dolomit"),
+    ("mgco3", r"mgco3|magnesit|magnesium\s*karbonat"),
+    ("caco3", r"caco3|batu\s*kapur|limestone|kalsium\s*karbonat|kalsinasi|klinker|clinker|kapur"),
+    ("karbon", r"reduktor|reductant|kokas|coke|elektroda|electrode|anoda|anode|karbon|carbon|batubara|coal|antrasit|"
+               r"gas\s*alam|natural\s*gas|\blng\b|metana|methane"),
+)
+
+
+def process_kind(text: str) -> str | None:
+    t = (text or "").lower().replace("₂", "2").replace("₄", "4").replace("₆", "6")
+    for kind, pat in _PROCESS_PATTERNS:
+        if re.search(pat, t):
+            return kind
+    return None

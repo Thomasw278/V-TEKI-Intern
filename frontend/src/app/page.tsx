@@ -61,16 +61,15 @@ function LandingNav({ items, ariaLabel }: { items: [string, string][]; ariaLabel
 }
 
 const DOCS = (t: T) => [
-  [t("Pasokan material", "Material supply"), t("Kuantitas, pemasok, negara asal, SEE pemasok", "Quantity, supplier, origin, supplier SEE"), t("Prekursor", "Precursors")],
+  [t("Pasokan material", "Material supply"), t("Prekursor Annex I: kuantitas, kode CN, negara asal, SEE pemasok", "Annex I precursors: quantity, CN code, origin, supplier SEE"), t("Prekursor", "Precursors")],
+  [t("Emisi proses industri", "Industrial process emissions"), t("Kalsinasi karbonat, reduktor & elektroda karbon, N₂O, PFC", "Carbonate calcination, carbon reductants & electrodes, N₂O, PFCs"), t("Scope 1 · proses", "Scope 1 · process")],
   [t("Energi & listrik", "Energy & electricity"), t("kWh dibeli per bulan (LWBP + WBP), kWh dijual, ID pelanggan", "kWh purchased per month (off-peak + peak), kWh sold, customer ID"), "Scope 2"],
-  [t("BBM energi fosil", "Fossil fuel"), t("Jenis & campuran BBM, liter, penggunaan genset atau kendaraan", "Fuel type & blend, litres, genset or vehicle use"), "Scope 1"],
-  [t("Pupuk aplikasi kebun", "Fertiliser application"), t("Jenis, massa, kadar N, tandan kosong", "Type, mass, N content, empty fruit bunches"), "Scope 1 · N₂O"],
-  [t("Lahan kebun & panen", "Plantation land & harvest"), t("Blok, luas, jenis tanah, TBS dipanen", "Block, area, soil type, FFB harvested"), t("Scope 1 · lahan", "Scope 1 · land")],
-  [t("Pabrik & produksi", "Mill & production"), t("TBS diolah, CPO, PKO, produk lain", "FFB processed, CPO, PKO, other products"), t("Pembagi SEE", "SEE denominator")],
-  [t("Limbah cair (POME)", "Wastewater (POME)"), t("Volume, COD masuk & keluar, biogas tertangkap", "Volume, inlet & outlet COD, biogas captured"), "Scope 1 · CH₄"],
+  [t("BBM energi fosil", "Fossil fuel"), t("Jenis & campuran BBM, liter, penggunaan tungku, genset atau kendaraan", "Fuel type & blend, litres, furnace, genset or vehicle use"), "Scope 1"],
+  [t("Pabrik & produksi", "Plant & production"), t("Tonase setiap produk per kode CN", "Tonnage of each product per CN code"), t("Pembagi SEE", "SEE denominator")],
   [t("Transportasi & logistik", "Transport & logistics"), t("Muatan, jarak, moda angkutan", "Load, distance, transport mode"), t("Hulu", "Upstream")],
   [t("Limbah padat & B3", "Solid & hazardous waste"), t("Jenis limbah, massa, metode olah", "Waste type, mass, treatment"), "Scope 1/3"],
   [t("Air & bukti pendukung", "Water & supporting evidence"), t("Volume air diambil, sumber", "Water abstracted, source"), t("Pemeriksa silang", "Cross-check")],
+  [t("Khusus sawit (sukarela)", "Palm oil only (voluntary)"), t("Pupuk kebun, lahan & panen, limbah cair POME — produk sawit bukan barang Annex I", "Plantation fertiliser, land & harvest, POME wastewater — palm products are not Annex I goods"), t("Jejak karbon", "Footprint")],
 ];
 
 export default function Landing() {
@@ -115,6 +114,8 @@ export default function Landing() {
   const NAV: [string, string][] = [
     ["#cara-kerja", t("Cara kerja", "How it works")], ["#pembacaan", t("Pembacaan dokumen", "Document reading")],
     ["#peran", t("Peran", "Roles")], ["#dokumen", t("Dokumen", "Documents")], ["#keamanan", t("Keamanan", "Security")],
+    // pernyataan yang sudah dicetak memuat kode verifikasi → siapa pun bisa mengecek keasliannya tanpa akun
+    ["/verifikasi", t("Cek keaslian", "Verify document")],
   ];
 
   return (
@@ -172,8 +173,8 @@ export default function Landing() {
               <span className="dim">{t("dihitung dari dokumen Anda.", "calculated from your documents.")}</span>
             </h1>
             <p className="lead hero-text">{t(
-              "Unggah tagihan PLN, faktur solar, rekap pupuk, dan manifest limbah. V-TEKI membaca angkanya, admin peninjau menyetujuinya, lalu emisi per ton CPO dan PKO dihitung dengan metodologi CBAM.",
-              "Upload PLN bills, diesel invoices, fertiliser summaries and waste manifests. V-TEKI reads the figures, a reviewer approves them, and emissions per tonne of CPO and PKO are calculated with the CBAM methodology.",
+              "Untuk eksportir baja, semen, aluminium, pupuk, hidrogen, dan listrik ke Uni Eropa. Unggah tagihan listrik, faktur BBM, neraca bahan proses, dan sertifikat prekursor. V-TEKI membaca angkanya, admin peninjau menyetujuinya, lalu emisi tertanam dan sertifikat CBAM per ton produk dihitung menurut Reg. (EU) 2023/956.",
+              "For exporters of steel, cement, aluminium, fertilisers, hydrogen and electricity to the EU. Upload electricity bills, fuel invoices, process mass balances and precursor certificates. V-TEKI reads the figures, a reviewer approves them, and embedded emissions and CBAM certificates per tonne of product are calculated under Reg. (EU) 2023/956.",
             )}</p>
             <div className="w3-cta hero-ui">
               <Link href={home ?? "/register"} className="w3-btn primary">{home ? t("Buka aplikasi", "Open app") : t("Daftarkan perusahaan", "Register your company")}<IconArrow size={16} /></Link>
@@ -222,7 +223,7 @@ export default function Landing() {
                 <p>{t("Didaftarkan sendiri oleh perusahaan dengan email perusahaan.", "Registered by the company itself with a company email.")}</p>
                 <ul>
                   {[t("Mengisi profil, fasilitas, dan produk", "Fills in profile, facilities and products"),
-                    t("Mengunggah 10 kategori dokumen", "Uploads the 10 document categories"),
+                    t("Mengunggah 11 kategori dokumen", "Uploads the 11 document categories"),
                     t("Memeriksa hasil baca lalu mengajukan", "Checks the extracted figures, then submits"),
                     t("Menjalankan kalkulasi draf kapan saja", "Runs draft calculations at any time")].map((x) => <li key={x}><IconCheck size={16} /><span>{x}</span></li>)}
                 </ul>
@@ -248,7 +249,7 @@ export default function Landing() {
         <section className="lp-sec alt" id="dokumen">
           <div className="lp-wrap">
             <SecHead idx="04" label={t("Dokumen", "Documents")}
-              strong={t("Sepuluh dokumen", "Ten documents")} dim={t("yang sudah dibuat perusahaan setiap bulan.", "your company already produces every month.")}
+              strong={t("Sebelas kategori dokumen", "Eleven document categories")} dim={t("yang sudah dibuat perusahaan setiap bulan.", "your company already produces every month.")}
               text={t("Tidak perlu formulir baru. Sistem mengenali jenis dokumen dari isinya dan memberi tahu bila ada bulan yang belum terunggah.",
                 "No new forms. The system recognises each document from its content and tells you when a month is missing.")} />
             <div className="doc-list sec-ui" data-ui="true">
@@ -272,7 +273,7 @@ export default function Landing() {
                 "Emissions are grouped into direct, electricity and upstream, then allocated to products by economic value or mass. Hover a ribbon to see its figures.")} />
             <div className="flow-card sec-ui" data-ui="true">
               <div className="inline" style={{ justifyContent: "space-between", marginBottom: 14 }}>
-                <b>{t("Contoh pabrik kelapa sawit, periode 2025", "Example palm oil mill, period 2025")}</b>
+                <b>{t("Contoh pabrik baja (HRC & wire rod), periode 2025", "Example steel plant (HRC & wire rod), period 2025")}</b>
                 <GroupLegend />
               </div>
               <div className="only-wide"><EmissionFlow lines={lines} allocations={SAMPLE_ALLOCATIONS} height={420} /></div>
@@ -325,7 +326,7 @@ export default function Landing() {
               <ul>
                 <li><a href="#cara-kerja">{t("Cara kerja", "How it works")}</a></li>
                 <li><a href="#pembacaan">{t("Pembacaan dokumen", "Document reading")}</a></li>
-                <li><a href="#dokumen">{t("Sepuluh dokumen", "Ten documents")}</a></li>
+                <li><a href="#dokumen">{t("Sebelas kategori dokumen", "Eleven document categories")}</a></li>
               </ul>
             </div>
             <div>

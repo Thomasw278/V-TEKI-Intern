@@ -468,10 +468,63 @@ def undangan(rng):
     return DocSpec(None, "undangan", blocks, [])
 
 
+# Rantai pasok TBS: tabel pasokan bulan × pemasok (dijumlah per pemasok), master data pemasok dan perjanjian pasokan
+# (bukti tanpa angka). Kolom "TBS diolah" dan luas kebun pemasok TIDAK boleh terbaca sebagai produksi/lahan sendiri.
+SUPPLIERS = ["Kebun Inti", "Kop. Tani Makmur", "KUD Harapan", "KT Bina Mandiri", "Kop. Sawit Jaya", "Perorangan",
+             "KUD Rezeki", "Plasma Sei Rimba"]
+
+
+def material_tbs_pivot(rng):
+    sups = rng.sample(SUPPLIERS, rng.randint(3, 4))
+    n_m = rng.choice([6, 12])
+    year = rng.choice([2025, 2026])
+    totals = {s_: 0 for s_ in sups}
+    rows = []
+    for m in range(n_m):
+        vals = [round(rng.uniform(800, 9000), 1) for _ in sups]
+        for s_, v in zip(sups, vals):
+            totals[s_] += v
+        rows.append([f"{MONTHS_ID[m]} {year}", *[num(v, 1) for v in vals], num(sum(vals), 1)])
+    blocks = [
+        ("title", company(rng)),
+        ("title", f"DAFTAR PASOKAN TBS PER PEMASOK {year} (TON)"),
+        ("table", ["Bulan", *sups, "TBS Diolah PKS (Ton)"], rows),
+    ]
+    return DocSpec("material", "material_tbs_pivot", blocks,
+                   [{"supplier": s_, "quantity_t": round(totals[s_], 1)} for s_ in sups])
+
+
+def material_supplier_master(rng):
+    rows = []
+    for i, s_ in enumerate(rng.sample(SUPPLIERS, 5)):
+        rows.append([f"PMS-{i + 1:03d}", s_, rng.choice(["Koperasi", "KUD", "Perorangan"]), num(rng.uniform(10, 4000), 1),
+                     rng.choice(["Gambut", "Mineral"]), rng.choice(["Bersertifikat", "Belum"]), f"STDB-14.04-{rng.randint(1000, 1999)}/2022"])
+    blocks = [
+        ("title", "MASTER DATA PEMASOK TBS - TIER 1"),
+        ("table", ["ID Pemasok", "Nama Pemasok", "Kategori", "Luas Kebun (Ha)", "Jenis Tanah", "Status ISPO", "No STDB"], rows),
+    ]
+    return DocSpec("material", "material_supplier_master", blocks, [])
+
+
+def material_supply_contract(rng):
+    sup = rng.choice(SUPPLIERS)
+    blocks = [
+        ("title", company(rng)),
+        ("title", "PERJANJIAN JUAL BELI TANDAN BUAH SEGAR (TBS)"),
+        ("kv", [("Nomor", f"{rng.randint(10, 99):03d}/PJB-TBS/XII/2025"), ("Pihak Kedua (Penjual)", sup)]),
+        ("para", f"Pasal 1: PENJUAL menjual TBS hasil kebun anggota (luas terdaftar {num(rng.randint(300, 3000))} ha) kepada PEMBELI "
+                 "di jembatan timbang PKS."),
+        ("para", f"Pasal 2: Perkiraan pasokan {num(rng.randint(1000, 6000))} ton TBS per bulan. Berat netto = bruto - tarra."),
+        ("para", "Pasal 7: PENJUAL menjamin ketertelusuran (STDB, koordinat kebun) dan bebas deforestasi setelah 2020."),
+    ]
+    return DocSpec("material", "material_supply_contract", blocks, [])
+
+
 TEMPLATES = [bbm_invoice, bbm_log, bbm_nota, pln_bill, listrik_rekap, listrik_en, pupuk_invoice, pupuk_aplikasi, pupuk_sak,
              lahan_master, lahan_kv, produksi_bulanan, produksi_tabel, pome_lab, pome_log, transport_sj, transport_ritase,
              transport_bbm, b3_manifest, b3_neraca, air_pdam, air_sumur, material_invoice, material_cert, undangan,
-             material_cbam_cert, material_hs_invoice]  # template baru di akhir supaya seed template lama tidak bergeser
+             material_cbam_cert, material_hs_invoice, material_tbs_pivot, material_supplier_master,
+             material_supply_contract]  # template baru di akhir supaya seed template lama tidak bergeser
 
 # Nama berkas: netral, atau sengaja menyesatkan (menyebut kategori lain).
 NEUTRAL_NAMES = ["scan_0012", "IMG_20260114_093011", "dokumen", "lampiran_3", "WhatsApp Image 2026-01-12 at 10.22.31",

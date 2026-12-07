@@ -27,7 +27,7 @@ function preview(e: CarbonPriceEntry): { eff: number; paid: number } | null {
 }
 
 /**
- * Data CBAM periode yang tidak berasal dari dokumen aktivitas (Reg. (EU) 2025/2083):
+ * Data CBAM periode yang tidak berasal dari dokumen aktivitas (Reg. (EU) 2023/956):
  * hasil verifikasi data aktual (Pasal 8(1)) dan harga karbon yang dibayar di negara ketiga (Pasal 9, 10(5)(d)),
  * plus daftar kesiapan sebelum angka batas CBAM dibagikan ke deklaran.
  * Disimpan per periode; kalkulasi perlu dijalankan ulang supaya ikut tercatat di hasil yang dikunci.
@@ -40,11 +40,15 @@ export function CbamDataPanel({ periodId, onSaved }: { periodId: number; onSaved
   const [cpStatus, setCpStatus] = useState<CpStatus>("unset");
   const [entries, setEntries] = useState<CarbonPriceEntry[]>([]);
   const [busy, setBusy] = useState(false);
+  const [certPrice, setCertPrice] = useState("");
+  const [certShare, setCertShare] = useState("");
 
   useEffect(() => {
     if (!data) return;
     setVer({ ...data.verification, status: data.verification.status ?? "unverified" });
     setCpStatus(data.carbon_price.status ?? "unset");
+    setCertPrice(data.certificate?.price_eur == null ? "" : String(data.certificate.price_eur));
+    setCertShare(data.certificate?.obligation_share == null ? "" : String(Number(data.certificate.obligation_share) * 100));
     setEntries((data.carbon_price.entries ?? []).map((e) => ({ ...EMPTY_ENTRY, ...Object.fromEntries(Object.entries(e).map(([k, v]) => [k, v == null ? "" : String(v)])) } as CarbonPriceEntry)));
   }, [data]);
 
@@ -61,7 +65,9 @@ export function CbamDataPanel({ periodId, onSaved }: { periodId: number; onSaved
     if (cpStatus === "paid" && entries.length === 0) return toast(t("Tambahkan minimal satu baris harga karbon", "Add at least one carbon price row"), "error");
     setBusy(true);
     try {
+      const share = toDecimal(certShare);
       const body = {
+        certificate: { price_eur: toDecimal(certPrice), obligation_share: share === null ? null : String(Number(share) / 100) },
         verification: {
           status: ver.status, verifier_name: ver.verifier_name || null, accreditation_id: ver.accreditation_id || null,
           report_date: ver.report_date || null, report_ref: ver.report_ref || null,
@@ -100,8 +106,8 @@ export function CbamDataPanel({ periodId, onSaved }: { periodId: number; onSaved
       <div className="panel-head">
         <div>
           <h2>{t("Data CBAM periode", "Period CBAM data")}</h2>
-          <div className="sub">{t("Verifikasi dan harga karbon dibayar ikut ke berkas XML komunikasi emisi. Reg. (EU) 2025/2083 Pasal 8, 9, 10.",
-            "Verification and carbon price paid go into the XML emissions communication. Reg. (EU) 2025/2083 Art. 8, 9, 10.")}</div>
+          <div className="sub">{t("Verifikasi dan harga karbon dibayar ikut ke berkas XML komunikasi emisi. Reg. (EU) 2023/956 Pasal 8, 9, 10.",
+            "Verification and carbon price paid go into the XML emissions communication. Reg. (EU) 2023/956 Art. 8, 9, 10.")}</div>
         </div>
         <Badge tone={passed === data.readiness.length ? "ok" : "warn"} pip>{t(`Siap ${passed}/${data.readiness.length}`, `Ready ${passed}/${data.readiness.length}`)}</Badge>
       </div>
@@ -170,6 +176,14 @@ export function CbamDataPanel({ periodId, onSaved }: { periodId: number; onSaved
             );
           })}
           {cpStatus === "paid" && editable && <Button size="sm" onClick={() => setEntries([...entries, { ...EMPTY_ENTRY }])}><IconPlus size={14} />{t("Tambah instrumen", "Add instrument")}</Button>}
+
+          <h3 className="cb-h3" style={{ marginTop: 14 }}>{t("Sertifikat CBAM · Pasal 3(24), 21, 31", "CBAM certificates · Art. 3(24), 21, 31")}</h3>
+          <p className="tiny muted" style={{ marginBottom: 6 }}>{t("1 sertifikat = 1 t CO₂e emisi tertanam. Harga sertifikat = rata-rata mingguan lelang EU ETS yang dipublikasikan Komisi.",
+            "1 certificate = 1 t CO₂e of embedded emissions. Certificate price = weekly average EU ETS auction price published by the Commission.")}</p>
+          <div className="cbd-row">
+            {text(t("Harga sertifikat (EUR/sertifikat)", "Certificate price (EUR/certificate)"), certPrice, setCertPrice, { num: true, placeholder: t("mis. 75", "e.g. 75") })}
+            {text(t(`Porsi kewajiban setelah alokasi gratis (%) — kosong = jadwal ${data.year ?? ""}`, `Obligation share after free allocation (%) — empty = ${data.year ?? ""} schedule`), certShare, setCertShare, { num: true, placeholder: t("otomatis", "automatic") })}
+          </div>
           {editable ? (
             <div className="inline" style={{ justifyContent: "flex-end", marginTop: 14 }}>
               <Button variant="primary" loading={busy} onClick={save}>{t("Simpan data CBAM", "Save CBAM data")}</Button>

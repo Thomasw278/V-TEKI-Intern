@@ -16,7 +16,7 @@ from ..database import get_db
 from ..deps import admin_company_ids, current_user
 from ..models import Company, ReportingPeriod, User, utcnow
 from ..schemas import (
-    CompanyBrief, CompanyOut, LoginIn, PasswordChange, PeriodOut, ProfileUpdate, RegisterIn, TokenOut, UserOut,
+    AvatarIn, CompanyBrief, CompanyOut, LoginIn, PasswordChange, PeriodOut, ProfileUpdate, RegisterIn, TokenOut, UserOut,
 )
 from ..security import create_token, hash_password, verify_password
 from ..services import audit
@@ -112,6 +112,20 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
 @router.put("/profile", response_model=UserOut)
 def update_profile(data: ProfileUpdate, user: User = Depends(current_user), db: Session = Depends(get_db)):
     user.name = data.name.strip()
+    db.commit()
+    return user
+
+
+@router.put("/avatar", response_model=UserOut)
+def set_avatar(data: AvatarIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    user.avatar = data.image
+    db.commit()
+    return user
+
+
+@router.delete("/avatar", response_model=UserOut)
+def remove_avatar(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    user.avatar = None
     db.commit()
     return user
 

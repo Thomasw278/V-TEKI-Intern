@@ -14,6 +14,8 @@ type Fac = { name: string; type: "kebun" | "pabrik" | "gudang"; size: string; so
 type Prod = { code: string; name: string; cn_code: string; price_per_kg: string };
 
 import { COMPANY_SECTORS } from "@/lib/sectors";
+import { checkCn } from "@/lib/cnSector";
+import { CnHint } from "@/components/SectorStatus";
 
 export default function RegisterPage() {
   const t = useT();
@@ -25,14 +27,12 @@ export default function RegisterPage() {
 
   const [company, setCompany] = useState({ name: "", legal_id: "", sector: COMPANY_SECTORS[0][0], address: "", province: "", city: "", postal_code: "", phone: "" });
   const [facs, setFacs] = useState<Fac[]>([
-    { name: "", type: "kebun", size: "", soil_type: "mineral" },
     { name: "", type: "pabrik", size: "", soil_type: "" },
   ]);
   const [prods, setProds] = useState<Prod[]>([
-    { code: "CPO", name: "Crude palm oil", cn_code: "1511 10", price_per_kg: "" },
-    { code: "PKO", name: "Palm kernel oil", cn_code: "1513 21", price_per_kg: "" },
+    { code: "HRC", name: "Hot rolled coil", cn_code: "7208 51 20", price_per_kg: "" },
   ]);
-  const [params, setParams] = useState({ gwp_set: "AR5", allocation_method: "economic", grid_system: "sumatera", pome_treatment: "open" });
+  const [params, setParams] = useState({ gwp_set: "AR5", allocation_method: "mass", grid_system: "jamali", pome_treatment: "open" });
   const [year, setYear] = useState(String(new Date().getFullYear() - 1));
   const [acc, setAcc] = useState({ name: "", email: "", password: "", password2: "", agree: false });
 
@@ -42,14 +42,16 @@ export default function RegisterPage() {
     t("Parameter perhitungan", "Calculation settings"),
     t("Akun login", "Sign-in account"),
   ];
+  // produk sawit (HS 1511/1513 …) → tampilkan pilihan khusus sawit
+  const palm = prods.some((p) => /^(1511|15132|120710|230660)/.test(p.cn_code.replace(/\D/g, ""))) || company.sector.startsWith("Kelapa sawit");
   const PARAMS: { key: keyof typeof params; label: string; opts: [string, string, string][] }[] = [
     { key: "gwp_set", label: t("Set GWP (IPCC)", "GWP set (IPCC)"), opts: [["AR5", "AR5", "CH₄ 28 · N₂O 265"], ["AR6", "AR6", "CH₄ 27 · N₂O 273"]] },
     { key: "allocation_method", label: t("Alokasi emisi ke produk", "Allocation to products"), opts: [
       ["economic", t("Nilai jual", "Economic value"), t("tonase × harga", "tonnes × price")], ["mass", t("Massa", "Mass"), t("berdasarkan tonase", "by tonnage")]] },
     { key: "grid_system", label: t("Sistem jaringan listrik PLN", "PLN grid system"), opts: [
       ["jamali", "Jawa-Madura-Bali", ""], ["sumatera", "Sumatera", ""], ["kalimantan", "Kalimantan", ""], ["sulawesi", "Sulawesi", ""], ["lainnya", t("Lainnya", "Other"), ""]] },
-    { key: "pome_treatment", label: t("Pengolahan limbah cair", "Wastewater treatment"), opts: [
-      ["open", t("Kolam terbuka", "Open ponds"), t("tanpa penangkapan metana", "no methane capture")], ["biogas", t("Penangkapan biogas", "Biogas capture"), t("metana ditangkap/dibakar", "methane captured/flared")]] },
+    ...(palm ? [{ key: "pome_treatment" as const, label: t("Pengolahan limbah cair (khusus sawit)", "Wastewater treatment (palm oil only)"), opts: [
+      ["open", t("Kolam terbuka", "Open ponds"), t("tanpa penangkapan metana", "no methane capture")], ["biogas", t("Penangkapan biogas", "Biogas capture"), t("metana ditangkap/dibakar", "methane captured/flared")]] as [string, string, string][] }] : []),
   ];
 
   const setC = (k: keyof typeof company, v: string) => setCompany((c) => ({ ...c, [k]: v }));
@@ -65,9 +67,11 @@ export default function RegisterPage() {
     if (s === 2) {
       if (facs.some((f) => f.name.trim().length < 2)) return t("Setiap fasilitas perlu nama (atau hapus barisnya).", "Every facility needs a name (or remove the row).");
       if (!prods.length) return t("Tambahkan minimal satu produk.", "Add at least one product.");
-      if (prods.some((p) => !/^[A-Za-z0-9_-]{2,20}$/.test(p.code.trim()))) return t("Kode produk 2–20 huruf/angka tanpa spasi (mis. CPO).", "Product codes are 2–20 letters/digits without spaces (e.g. CPO).");
+      if (prods.some((p) => !/^[A-Za-z0-9_-]{2,20}$/.test(p.code.trim()))) return t("Kode produk 2–20 huruf/angka tanpa spasi (mis. HRC).", "Product codes are 2–20 letters/digits without spaces (e.g. HRC).");
       if (prods.some((p) => p.name.trim().length < 2)) return t("Setiap produk perlu nama.", "Every product needs a name.");
       if (new Set(prods.map((p) => p.code.trim().toUpperCase())).size !== prods.length) return t("Kode produk tidak boleh sama.", "Product codes must be unique.");
+      const badCn = prods.map((p) => checkCn(p.cn_code)).find((c) => c && !c.ok);
+      if (badCn) return t(`Kode CN tidak valid: ${badCn.text}`, `Invalid CN code: ${badCn.text}`);
     }
     if (s === 3) {
       const y = Number(year);
@@ -202,7 +206,7 @@ export default function RegisterPage() {
                     </div>
                     {f.type !== "gudang" && (
                       <div className="field">
-                        <label>{f.type === "kebun" ? t("Luas (ha)", "Area (ha)") : t("Kapasitas (t TBS/jam)", "Capacity (t FFB/h)")}</label>
+                        <label>{f.type === "kebun" ? t("Luas (ha)", "Area (ha)") : palm ? t("Kapasitas (t TBS/jam)", "Capacity (t FFB/h)") : t("Kapasitas (t/jam)", "Capacity (t/h)")}</label>
                         <input className="input num" inputMode="decimal" value={f.size} onChange={(e) => setF(i, { size: e.target.value })} />
                       </div>
                     )}
@@ -232,7 +236,7 @@ export default function RegisterPage() {
                   <div className="form-grid" style={{ paddingRight: 36 }}>
                     <div className="field"><label>{t("Kode", "Code")}</label><input className="input" value={p.code} onChange={(e) => setP(i, { code: e.target.value })} /></div>
                     <div className="field"><label>{t("Nama", "Name")}</label><input className="input" value={p.name} onChange={(e) => setP(i, { name: e.target.value })} /></div>
-                    <div className="field"><label>{t("Kode CN (opsional)", "CN code (optional)")}</label><input className="input" value={p.cn_code} onChange={(e) => setP(i, { cn_code: e.target.value })} /></div>
+                    <div className="field"><label>{t("Kode CN (menentukan sektor CBAM)", "CN code (sets the CBAM sector)")}</label><input className="input mono" value={p.cn_code} placeholder="7208 51 20" onChange={(e) => setP(i, { cn_code: e.target.value })} /><CnHint check={checkCn(p.cn_code)} /></div>
                     <div className="field">
                       <label>{t("Harga rata-rata", "Average price")}</label>
                       <div className="input-affix"><input className="input num" inputMode="decimal" value={p.price_per_kg} onChange={(e) => setP(i, { price_per_kg: e.target.value })} placeholder="12.000" /><span className="affix">Rp/kg</span></div>

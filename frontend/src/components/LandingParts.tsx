@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { IconArrow, IconCheck, IconShield } from "@/components/Icons";
 import { num } from "@/lib/format";
-import { SAMPLE_ALLOCATIONS, sampleLines } from "@/lib/sample";
+import { SAMPLE_ALLOCATIONS, SAMPLE_CBAM_SEE, sampleLines } from "@/lib/sample";
 import type { CalcLine } from "@/lib/types";
 
 type T = (id: string, en: string) => string;
@@ -59,7 +59,7 @@ export function SecHead({ idx, label, strong, dim, text, align = "center" }: {
 export function Ticker({ t }: { t: T }) {
   const items = [
     "CBAM (EU) 2023/956", t("Regulasi pelaksana (EU) 2023/1773", "Implementing Reg. (EU) 2023/1773"), "IPCC 2006 · 2019 Refinement",
-    "GWP AR5 · AR6", "GHG Protocol Scope 1 · 2 · 3", t("10 kategori dokumen", "10 document categories"),
+    "GWP AR5 · AR6", "GHG Protocol Scope 1 · 2 · 3", t("11 kategori dokumen", "11 document categories"),
     t("SEE t CO₂e per ton produk", "SEE t CO₂e per tonne of product"), t("Sidik data SHA-256", "SHA-256 data fingerprint"),
   ];
   const row = (hidden: boolean) => (
@@ -82,20 +82,20 @@ const total = (lines: CalcLine[]) => lines.reduce((s, l) => s + l.value_t, 0);
 export function ProductWindow({ t, lang }: { t: T; lang: "id" | "en" }) {
   const lines = sampleLines(lang).filter((l) => l.value_t > 0).sort((a, b) => b.value_t - a.value_t);
   const sum = total(lines);
-  const cpo = SAMPLE_ALLOCATIONS[0];
+  const hrc = SAMPLE_ALLOCATIONS[0];
   const docs: [string, string, "ok" | "info" | "bad" | "warn", string, number][] = [
     [t("Tagihan PLN · Jan–Des", "PLN bills · Jan–Dec"), t("Energi", "Energy"), "ok", t("Disetujui", "Approved"), 98],
     [t("Faktur solar B40 · Agu", "B40 diesel invoice · Aug"), "BBM", "ok", t("Disetujui", "Approved"), 96],
-    [t("Rekap pupuk kebun", "Fertiliser summary"), t("Pupuk", "Fertiliser"), "ok", t("Disetujui", "Approved"), 94],
-    [t("Laporan POME triwulan", "Quarterly POME report"), "POME", "info", t("Diajukan", "Submitted"), 91],
-    [t("Rekap produksi CPO/PKO", "CPO/PKO production"), t("Pabrik", "Mill"), "ok", t("Disetujui", "Approved"), 99],
-    [t("Manifest limbah B3", "Hazardous waste manifest"), t("Limbah", "Waste"), "bad", t("Dikembalikan", "Returned"), 72],
-    [t("Surat jalan TBS", "FFB delivery notes"), t("Transpor", "Transport"), "ok", t("Disetujui", "Approved"), 93],
-    [t("Kontrak pasokan", "Supply contract"), "Material", "warn", t("Perlu dicek", "To check"), 81],
+    [t("Neraca bahan proses · kokas", "Process mass balance · coke"), t("Proses", "Process"), "ok", t("Disetujui", "Approved"), 94],
+    [t("Sertifikat pig iron · SEE pemasok", "Pig iron certificate · supplier SEE"), t("Prekursor", "Precursor"), "info", t("Diajukan", "Submitted"), 91],
+    [t("Rekap produksi HRC & wire rod", "HRC & wire rod production"), t("Pabrik", "Plant"), "ok", t("Disetujui", "Approved"), 99],
+    [t("Manifest slag & limbah B3", "Slag & hazardous waste manifest"), t("Limbah", "Waste"), "bad", t("Dikembalikan", "Returned"), 72],
+    [t("Surat jalan scrap & pig iron", "Scrap & pig iron delivery notes"), t("Transpor", "Transport"), "ok", t("Disetujui", "Approved"), 93],
+    [t("Kontrak pasokan elektroda", "Electrode supply contract"), "Material", "warn", t("Perlu dicek", "To check"), 81],
   ];
   const feed: [string, string, string?][] = [
     [t("Rina K. menyetujui faktur solar B40", "Rina K. approved the B40 diesel invoice"), t("2 mnt", "2 min")],
-    [t("Sistem membaca laporan POME · 6 angka", "System read the POME report · 6 figures"), t("9 mnt", "9 min")],
+    [t("Sistem membaca neraca bahan proses · 6 angka", "System read the process mass balance · 6 figures"), t("9 mnt", "9 min")],
     [t("Rina K. mengembalikan manifest limbah", "Rina K. returned the waste manifest"), t("24 mnt", "24 min"), t("Massa baris 3 tidak terbaca", "Row 3 mass is unreadable")],
     [t("Budi S. mengajukan 3 dokumen", "Budi S. submitted 3 documents"), t("1 jam", "1 h")],
     [t("Kalkulasi v3 · AR5 · alokasi ekonomi", "Calculation v3 · AR5 · economic allocation"), t("1 jam", "1 h")],
@@ -105,7 +105,7 @@ export function ProductWindow({ t, lang }: { t: T; lang: "id" | "en" }) {
     <figure className="w3-window" aria-label={t("Contoh tampilan aplikasi V-TEKI", "Example V-TEKI app view")}>
       <div className="w3-titlebar">
         <span className="w3-lights" aria-hidden="true"><i /><i /><i /></span>
-        <span className="w3-wtitle"><b>pks-sei-rokan</b> · {t("periode", "period")} 2025 · v3</span>
+        <span className="w3-wtitle"><b>baja-nusantara</b> · {t("periode", "period")} 2025 · v3</span>
         <span className="w3-wbtn">{t("Contoh data", "Sample data")}</span>
       </div>
       <div className="w3-wbody">
@@ -132,12 +132,12 @@ export function ProductWindow({ t, lang }: { t: T; lang: "id" | "en" }) {
               <span className="w3-spark" aria-hidden="true">{bars.map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}</span>
             </div>
             <div className="w3-metric">
-              <span className="k">SEE CPO</span>
-              <b>{num(cpo.see_total, 3)}</b>
+              <span className="k">{t("SEE HRC (CBAM)", "SEE HRC (CBAM)")}</span>
+              <b>{num(SAMPLE_CBAM_SEE, 3)}</b>
               <span className="u">t CO₂e / t</span>
               <svg className="w3-ring" viewBox="0 0 36 36" aria-hidden="true">
                 <circle cx="18" cy="18" r="14" />
-                <circle cx="18" cy="18" r="14" className="v" strokeDasharray={`${cpo.share * 88} 88`} />
+                <circle cx="18" cy="18" r="14" className="v" strokeDasharray={`${hrc.share * 88} 88`} />
               </svg>
             </div>
             <div className="w3-metric">
@@ -206,7 +206,6 @@ export function Pipeline({ t }: { t: T }) {
 /* ------------------------------------------------------------------ jejak audit */
 
 export function AuditPanels({ t }: { t: T }) {
-  const cpo = SAMPLE_ALLOCATIONS[0];
   const cols: { k: string; v: string; h: number; kind: "base" | "cut" | "ok" | "out"; off?: number }[] = [
     { k: t("Diunggah", "Uploaded"), v: "26", h: 100, kind: "base" },
     { k: t("Dikembalikan", "Returned"), v: "−2", h: 8, kind: "cut", off: 92 },
@@ -238,7 +237,7 @@ export function AuditPanels({ t }: { t: T }) {
           <p>{t("Setelah periode dikunci, pernyataan terbit dengan kode verifikasi. Importir mencocokkannya tanpa perlu akun.",
             "Once the period is locked, a statement is issued with a verification code. Importers check it without an account.")}</p>
           <div className="w3-bignum">
-            <div><b>{num(cpo.see_total, 3)}</b><span>t CO₂e / t<br />CPO · 2025</span></div>
+            <div><b>{num(SAMPLE_CBAM_SEE, 3)}</b><span>t CO₂e / t<br />{t("HRC baja", "Steel HRC")} · 2025</span></div>
             <a href="/verifikasi" className="w3-code"><IconShield size={15} /><span className="mono">3342-E704-2CAB-E6C9</span><IconArrow size={14} /></a>
             <small>{t("Kode contoh", "Sample code")}</small>
           </div>

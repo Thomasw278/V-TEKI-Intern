@@ -11,6 +11,7 @@ from ..database import get_db
 from ..deps import Ctx, company_ctx, ctx_roles
 from ..models import AdminCompany, Company, ExceptionRequest, Facility, Product, User
 from ..schemas import CompanyIn, CompanyOut, ExceptionRequestIn, FacilityIn, FacilityOut, ProductIn, ProductOut
+from ..core.catalog import SAWIT_ONLY_TYPES
 from ..services import audit
 from ..services import requirements as req
 
@@ -134,6 +135,14 @@ def delete_product(pid: int, ctx: Ctx = Depends(owner), db: Session = Depends(ge
     db.delete(p)
     db.commit()
     return Response(status_code=204)
+
+
+@router.get("/sector")
+def company_sector(ctx: Ctx = Depends(company_ctx), db: Session = Depends(get_db)):
+    """Sektor CBAM hasil deteksi kode CN produk + peringatan bila tidak cocok dengan sektor pilihan perusahaan."""
+    det = req.company_detection(db, ctx.company_id)
+    det["sawit_only_types"] = list(SAWIT_ONLY_TYPES)
+    return det
 
 
 # ---------------------------------------------------------------- kebutuhan dokumen & pengecualian

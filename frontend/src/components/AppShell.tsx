@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { api, superApi } from "@/lib/api";
+import { UserAvatar } from "@/components/UserAvatar";
 import { initials, periodLabel, roleLabel } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
@@ -209,7 +210,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <span className="avatar round">{initials(user?.name ?? "?")}</span>
+          <UserAvatar name={user?.name} src={user?.avatar} size={34} />
           <span className="who"><b>{user?.name}</b><span>{roleLabel(user?.role, t)}</span></span>
           <button className="btn ghost icon sm" onClick={signOut} title={t("Keluar", "Sign out")} aria-label={t("Keluar", "Sign out")}><IconLogout size={17} /></button>
         </div>
@@ -275,7 +276,7 @@ function PeriodPicker() {
 function ContextCard() {
   const t = useT();
   const router = useRouter();
-  const { isAdmin, isSuperadmin, company, companies, selectCompany } = useSession();
+  const { user, isAdmin, isSuperadmin, company, companies, selectCompany } = useSession();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -295,7 +296,7 @@ function ContextCard() {
     <div className="stack tight" ref={ref} style={{ position: "relative" }}>
       {isSuperadmin ? (
         <div className="ctx-card" style={{ cursor: "default" }}>
-          <span className="avatar"><IconShield size={16} /></span>
+          {user?.avatar ? <UserAvatar name={user.name} src={user.avatar} size={34} /> : <span className="avatar"><IconShield size={16} /></span>}
           <span className="who"><b>{t("Pengelola sistem", "System administrator")}</b><span>{t("Semua perusahaan", "All companies")}</span></span>
         </div>
       ) : isAdmin ? (
@@ -309,7 +310,7 @@ function ContextCard() {
         </button>
       ) : (
         <div className="ctx-card" style={{ cursor: "default" }}>
-          <span className="avatar">{initials(company?.name ?? "?")}</span>
+          {user?.avatar ? <UserAvatar name={user.name} src={user.avatar} size={34} /> : <span className="avatar">{initials(company?.name ?? "?")}</span>}
           <span className="who"><b>{company?.name}</b><span>{company?.sector}</span></span>
         </div>
       )}
@@ -343,7 +344,7 @@ function UserMenu({ onSignOut }: { onSignOut: () => void }) {
   return (
     <div className="menu" ref={ref}>
       <button type="button" className="btn ghost icon" style={{ width: 40, padding: 0 }} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={t("Menu akun", "Account menu")}>
-        <span className="avatar round" style={{ width: 32, height: 32 }}>{initials(user?.name ?? "?")}</span>
+        <UserAvatar name={user?.name} src={user?.avatar} size={32} />
       </button>
       {open && (
         <div className="menu-pop" role="menu">

@@ -125,7 +125,8 @@ def unread_total(user: User = Depends(current_user), db: Session = Depends(get_d
     return {"unread": sum(_unread(db, user, c, ch) for c, ch in _threads_for(db, user))}
 
 
-@router.get("/{company_id}/{channel}")
+# :int wajib: tanpa itu rute ini menangkap GET /attachments/{att_id} lebih dulu dan lampiran tidak bisa dibuka
+@router.get("/{company_id:int}/{channel}")
 def read_thread(company_id: int, channel: Channel, after: int = 0, user: User = Depends(current_user), db: Session = Depends(get_db)):
     can_read, can_write = _access(db, user, company_id, channel)
     if not can_read:

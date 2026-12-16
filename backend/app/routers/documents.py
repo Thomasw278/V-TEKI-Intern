@@ -67,7 +67,7 @@ def _remove_files_on_error() -> Iterator[list[Path]]:
 
 
 @router.post("/api/periods/{period_id}/documents", response_model=list[DocumentOut], status_code=201)
-async def upload_documents(
+def upload_documents(  # sinkron: berjalan di thread sendiri, jadi menunggu kunci tidak menahan permintaan lain
     period_id: int,
     background: BackgroundTasks,
     files: list[UploadFile] = File(...),
@@ -90,7 +90,7 @@ async def upload_documents(
             ext = Path(up.filename or "").suffix.lower()
             if ext not in ALLOWED:
                 raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"Format {ext or '?'} tidak didukung: {up.filename}")
-            data = await up.read()
+            data = up.file.read()
             if len(data) > settings.max_upload_mb * 1024 * 1024:
                 raise HTTPException(413, f"{up.filename} melebihi {settings.max_upload_mb} MB")
             digest = hashlib.sha256(data).hexdigest()

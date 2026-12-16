@@ -9,7 +9,7 @@ from decimal import Decimal
 import pytest
 from openpyxl import load_workbook
 
-from .conftest import DOCS_DIR
+from conftest import DOCS_DIR
 
 # Angka acuan dari docs/dokumen-uji-cbam/README.md (AR5, alokasi massa, faktor bawaan)
 SECTORS = {
@@ -110,8 +110,7 @@ def test_parameter_change_makes_calculation_stale(steel_ready, change):
     assert adm.post(f"/api/periods/{op.period_id}/lock").status_code == 409
 
 
-@pytest.mark.mysql
-@pytest.mark.xfail(strict=True, reason="Temuan: DATETIME MySQL berpresisi detik, perubahan di detik yang sama tidak terdeteksi")
+@pytest.mark.mysql  # DATETIME MySQL bawaan berpresisi detik
 def test_change_in_same_second_as_calculation(steel_ready):
     op, _, _ = steel_ready
     time.sleep(1 - time.time() % 1 + 0.02)  # awal detik baru: kalkulasi dan perubahan pasti sedetik

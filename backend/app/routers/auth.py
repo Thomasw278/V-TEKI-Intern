@@ -7,7 +7,7 @@ import threading
 import time
 from collections import defaultdict, deque
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def _token_payload(db: Session, user: User) -> TokenOut:
-    out = TokenOut(access_token=create_token(user.id, user.company_id, user.role), user=UserOut.model_validate(user))
+    out = TokenOut(access_token=create_token(user.id, user.company_id, user.role, user.password_hash), user=UserOut.model_validate(user))
     if user.role == "company" and user.company_id:
         company = db.get(Company, user.company_id)
         periods = db.scalars(select(ReportingPeriod).where(ReportingPeriod.company_id == company.id)
@@ -56,6 +56,12 @@ _FAILS: dict[str, deque] = defaultdict(deque)
 _FAILS_LOCK = threading.Lock()
 
 
+def _limit(key: str) -> int:
+    """Batas gagal per email ketat; per IP longgar karena satu kantor atau proxy memakai satu IP bersama."""
+    s = get_settings()
+    return s.login_max_failures_ip if key.startswith("ip:") else s.login_max_failures
+
+
 def _blocked_for(keys: list[str]) -> int:
     """Sisa detik blokir bila salah satu kunci melewati batas gagal, selain itu 0."""
     s = get_settings()
@@ -66,7 +72,7 @@ def _blocked_for(keys: list[str]) -> int:
             q = _FAILS[k]
             while q and now - q[0] > window:
                 q.popleft()
-            if len(q) >= s.login_max_failures:
+            if len(q) >= _limit(k):
                 wait = max(wait, int(window - (now - q[0])) + 1)
         return wait
 
@@ -93,7 +99,7 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
     if not user or not verify_password(data.password, user.password_hash):
         _record_failure(keys)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email atau kata sandi salah")
-    _clear_failures(keys)
+    _clear_failures(keys[:1])  # hitungan IP tetap, supaya satu login sah tidak menghapus jejak percobaan lain
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Akun dinonaktifkan. Hubungi pengelola sistem.")
     user.last_login_at = utcnow()
@@ -130,12 +136,13 @@ def remove_avatar(user: User = Depends(current_user), db: Session = Depends(get_
     return user
 
 
-@router.post("/password", status_code=204)
+@router.post("/password", response_model=TokenOut)
 def change_password(data: PasswordChange, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Semua sesi lama berakhir; token baru di respons menjaga sesi yang mengganti kata sandi tetap masuk."""
     if not verify_password(data.current_password, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Kata sandi saat ini salah")
     user.password_hash = hash_password(data.new_password)
     if user.company_id:
         audit.log(db, user, user.company_id, "user", user.id, "password", "Kata sandi akun diganti")
     db.commit()
-    return Response(status_code=204)
+    return _token_payload(db, user)

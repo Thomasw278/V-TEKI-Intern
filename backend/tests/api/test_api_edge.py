@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import register_payload
+from conftest import register_payload
 
 
 def _stored(op) -> set[str]:
@@ -17,14 +17,19 @@ def _stored(op) -> set[str]:
 
 
 @pytest.mark.parametrize("patch", [
-    {"company": {"name": ""}}, {"company": {"name": "A" * 201}}, {"first_year": 1999}, {"products": []},
+    {"company": {"name": ""}}, {"company": {"name": "A" * 201}}, {"company": {"name": "     "}}, {"first_year": 1999}, {"products": []},
     {"account": {"name": "Op", "email": "bukan-email", "password": "cukup-panjang"}},
     {"account": {"name": "Op", "email": "a@example.com", "password": "pendek"}},
+    {"account": {"name": "   ", "email": "a@example.com", "password": "cukup-panjang"}},
     {"products": [{"code": "HRC", "name": "Coil", "price_per_kg": "NaN"}]},
     {"products": [{"code": "<b>", "name": "Coil"}]},
 ])
 def test_invalid_registration_is_422(client, patch):
     assert client.post("/api/auth/register", json={**register_payload(), **patch}).status_code == 422
+
+
+def test_names_are_trimmed(make_company):
+    assert make_company(name="  PT Rapi  ").get("/api/company").json()["name"] == "PT Rapi"
 
 
 def test_special_characters_are_stored_verbatim(make_company):
@@ -65,6 +70,20 @@ def test_simultaneous_identical_uploads(make_company):
     assert all(c in (201, 409) for c in codes), codes
     assert len(op.documents()) == 1
     assert len(_stored(op)) == 1
+
+
+@pytest.mark.mysql  # SQLite tidak mengunci per baris
+def test_uploads_while_documents_are_being_read_do_not_deadlock(make_company):
+    op = make_company()
+
+    def send(i: int) -> int:
+        return op.upload((f"solar-{i}.csv", f"No,Volume_L,Jenis BBM\n1,{1000 + i},Solar\n".encode(), "text/csv")).status_code
+
+    with ThreadPoolExecutor(8) as ex:
+        codes = list(ex.map(send, range(48)))
+    docs = op.documents()
+    assert set(codes) == {201} and len(docs) == 48
+    assert {d["status"] for d in docs} == {"needs_review"}
 
 
 def test_rejected_batch_leaves_no_files_behind(make_company):

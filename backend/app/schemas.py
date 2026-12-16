@@ -4,12 +4,13 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
 
 Role = Literal["company", "admin", "superadmin"]
 ReqStatus = Literal["required", "optional", "not_applicable"]
+Trimmed = Annotated[str, StringConstraints(strip_whitespace=True)]  # spasi tepi dibuang sebelum panjangnya dihitung
 
 
 class ORM(BaseModel):
@@ -18,7 +19,7 @@ class ORM(BaseModel):
 
 # ------------------------------------------------------------------ perusahaan
 class FacilityIn(BaseModel):
-    name: str = Field(min_length=2, max_length=150)
+    name: Trimmed = Field(min_length=2, max_length=150)
     type: Literal["kebun", "pabrik", "gudang"] = "pabrik"
     area_ha: Decimal | None = Field(default=None, ge=0)
     capacity_tph: Decimal | None = Field(default=None, ge=0)
@@ -36,11 +37,12 @@ class FacilityIn(BaseModel):
 
 class FacilityOut(FacilityIn, ORM):
     id: int
+    name: str
 
 
 class ProductIn(BaseModel):
     code: str = Field(min_length=2, max_length=20, pattern=r"^[A-Za-z0-9_-]+$")
-    name: str = Field(min_length=2, max_length=150)
+    name: Trimmed = Field(min_length=2, max_length=150)
     cn_code: str | None = Field(default=None, max_length=20)
     price_per_kg: Decimal = Field(default=Decimal("1"), gt=0)
 
@@ -66,6 +68,7 @@ class ProductIn(BaseModel):
 
 class ProductOut(ProductIn, ORM):
     id: int
+    name: str
 
     @field_validator("cn_code")
     @classmethod
@@ -74,7 +77,7 @@ class ProductOut(ProductIn, ORM):
 
 
 class CompanyIn(BaseModel):
-    name: str = Field(min_length=3, max_length=200)
+    name: Trimmed = Field(min_length=3, max_length=200)
     legal_id: str | None = Field(default=None, max_length=64)
     sector: str = Field(default="Kelapa sawit", max_length=80)
     address: str | None = None
@@ -93,12 +96,13 @@ class CompanyIn(BaseModel):
 
 class CompanyOut(CompanyIn, ORM):
     id: int
+    name: str
     created_at: datetime
 
 
 class AccountIn(BaseModel):
     """Akun login perusahaan: nama penanggung jawab, email perusahaan, kata sandi."""
-    name: str = Field(min_length=2, max_length=120)
+    name: Trimmed = Field(min_length=2, max_length=120)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
 
@@ -148,7 +152,7 @@ class PasswordChange(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
+    name: Trimmed = Field(min_length=2, max_length=120)
 
 
 class CompanyBrief(ORM):
@@ -248,7 +252,7 @@ class DocumentPatch(BaseModel):
 
 
 class RejectIn(BaseModel):
-    reason: str = Field(min_length=3, max_length=255)
+    reason: Trimmed = Field(min_length=3, max_length=255)
 
 
 # ------------------------------------------------------------------ faktor & hitung
@@ -319,7 +323,7 @@ class ExceptionDecision(BaseModel):
 class DocTypeCreate(BaseModel):
     """Jenis dokumen pendukung baru: bukti saja, tanpa ekstraksi otomatis dan tanpa rumus emisi."""
     code: str = Field(min_length=3, max_length=20, pattern=r"^[a-z][a-z0-9_]+$")
-    name: str = Field(min_length=3, max_length=100)
+    name: Trimmed = Field(min_length=3, max_length=100)
     name_en: str | None = Field(default=None, max_length=100)
     description: str = Field(min_length=3, max_length=1000)
     description_en: str | None = Field(default=None, max_length=1000)
@@ -328,7 +332,7 @@ class DocTypeCreate(BaseModel):
 
 class DocTypeUpdate(BaseModel):
     """Jenis bawaan: status default & deskripsi. Jenis pendukung: semua field."""
-    name: str | None = Field(default=None, min_length=3, max_length=100)
+    name: Trimmed | None = Field(default=None, min_length=3, max_length=100)
     name_en: str | None = Field(default=None, max_length=100)
     description: str | None = Field(default=None, min_length=3, max_length=1000)
     description_en: str | None = Field(default=None, max_length=1000)
@@ -338,13 +342,13 @@ class DocTypeUpdate(BaseModel):
 
 
 class ProfileIn(BaseModel):
-    name: str = Field(min_length=3, max_length=120)
+    name: Trimmed = Field(min_length=3, max_length=120)
     description: str | None = Field(default=None, max_length=1000)
     items: dict[str, ReqStatus] = Field(default_factory=dict)
 
 
 class ProfilePatch(BaseModel):
-    name: str | None = Field(default=None, min_length=3, max_length=120)
+    name: Trimmed | None = Field(default=None, min_length=3, max_length=120)
     description: str | None = Field(default=None, max_length=1000)
     items: dict[str, ReqStatus] | None = None
 
@@ -357,12 +361,12 @@ class ProfileApply(BaseModel):
 
 class AdminCreate(BaseModel):
     email: EmailStr
-    name: str = Field(min_length=2, max_length=120)
+    name: Trimmed = Field(min_length=2, max_length=120)
     password: str = Field(min_length=8, max_length=128)
 
 
 class AdminPatch(BaseModel):
-    name: str | None = Field(default=None, min_length=2, max_length=120)
+    name: Trimmed | None = Field(default=None, min_length=2, max_length=120)
     is_active: bool | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
 

@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import { UserAvatar, resizeImage } from "@/components/UserAvatar";
 import { IconPlus, IconTrash } from "@/components/Icons";
 import { Badge, Button, Dialog, Empty, ErrorBox, Loading, PageHead, useLoad, useToast } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, setToken } from "@/lib/api";
 import { initials, num, periodLabel, roleLabel, toDecimal, when } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
@@ -40,7 +40,7 @@ export default function PengaturanPage() {
       </PageHead>
       {tabs.length > 1 && (
         <div className="segmented" role="tablist" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
-          {tabs.map(([k, l]) => <button key={k} role="tab" aria-pressed={tab === k} aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+          {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
         </div>
       )}
       <div key={tab} className="anim-rise stack">
@@ -478,7 +478,8 @@ function AccountTab() {
     if (pw.next !== pw.again) return toast(t("Ulangi kata sandi tidak sama", "Passwords do not match"), "error");
     setBusy("pw");
     try {
-      await api("/api/auth/password", { body: { current_password: pw.current, new_password: pw.next } });
+      const s = await api<{ access_token: string }>("/api/auth/password", { body: { current_password: pw.current, new_password: pw.next } });
+      setToken(s.access_token); // token lama semua perangkat sudah tidak berlaku
       setPw({ current: "", next: "", again: "" });
       toast(t("Kata sandi diganti", "Password changed"));
     } catch (err) {
@@ -494,9 +495,9 @@ function AccountTab() {
         <div className="panel-head"><div><h2>{t("Profil akun", "Account profile")}</h2><div className="sub">{roleLabel(user?.role, t)}</div></div></div>
         <div className="stack">
           <div className="avatar-edit">
-            <button type="button" className="avatar-pick" onClick={() => fileRef.current?.click()} disabled={busy === "photo"} aria-label={t("Ganti foto profil", "Change profile photo")}>
-              <UserAvatar name={user?.name} src={user?.avatar} size={72} />
-              <span className="avatar-pick-ov">{busy === "photo" ? "…" : t("Ganti", "Change")}</span>
+            <button type="button" className="avatar-pick" onClick={() => fileRef.current?.click()} disabled={busy === "photo"}>
+              <span aria-hidden="true"><UserAvatar name={user?.name} src={user?.avatar} size={72} /></span>
+              <span className="avatar-pick-ov">{busy === "photo" ? "…" : t("Ganti", "Change")}<span className="sr-only"> {t("foto profil", "profile photo")}</span></span>
             </button>
             <div className="avatar-edit-text">
               <b>{t("Foto profil", "Profile photo")}</b>

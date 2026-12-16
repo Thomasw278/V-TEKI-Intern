@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 PASSWORD = "Sandi-Uji-123"
 BAJA = [{"code": "HRC", "name": "Hot rolled coil", "cn_code": "7208 51 20", "price_per_kg": "9500"},
         {"code": "WR", "name": "Wire rod", "cn_code": "7213 91 10", "price_per_kg": "9000"}]
-DOCS_DIR = Path(__file__).resolve().parents[2] / "docs" / "dokumen-uji-cbam"
+DOCS_DIR = Path(__file__).resolve().parents[3] / "docs" / "dokumen-uji-cbam"
 
 
 def pytest_configure(config):

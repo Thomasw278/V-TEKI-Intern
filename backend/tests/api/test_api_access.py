@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from .conftest import PASSWORD, register_payload
+from conftest import PASSWORD, register_payload
 
 PUBLIC = {("post", "/api/auth/register"), ("post", "/api/auth/login"), ("get", "/api/health"),
           ("get", "/api/public/statements/{code}")}
@@ -84,8 +84,30 @@ def test_login_errors_do_not_reveal_accounts(client):
     assert client.post("/api/auth/login", json={"email": data["account"]["email"].upper(), "password": PASSWORD}).status_code == 200
 
 
-@pytest.mark.xfail(strict=True, reason="Temuan: token lama tetap berlaku setelah kata sandi diganti")
-def test_old_token_is_revoked_after_password_change(make_company):
+def test_old_token_is_revoked_after_password_change(client, make_company, make_reviewer, superadmin):
     op = make_company()
-    assert op.post("/api/auth/password", json={"current_password": PASSWORD, "new_password": PASSWORD + "x"}).status_code == 204
-    assert op.get("/api/auth/me").status_code == 401
+    r = op.post("/api/auth/password", json={"current_password": PASSWORD, "new_password": PASSWORD + "x"})
+    assert r.status_code == 200
+    assert op.get("/api/auth/me").status_code == 401  # perangkat lain dengan token lama
+    fresh = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    assert client.get("/api/auth/me", headers=fresh).status_code == 200  # sesi yang mengganti tetap masuk
+
+    adm = make_reviewer(make_company())  # sandi admin diatur ulang superadmin
+    assert superadmin.patch(f"/api/superadmin/admins/{adm.user['id']}", json={"password": PASSWORD + "y"}).status_code == 200
+    assert adm.get("/api/auth/me").status_code == 401
+
+
+def test_login_limit_is_per_account_not_per_office(client, make_company):
+    victim, colleague = make_company(), make_company()
+    bad = {"email": victim.user["email"], "password": "salah-sekali"}
+    codes = [client.post("/api/auth/login", json=bad).status_code for _ in range(9)]
+    assert codes == [401] * 8 + [429]
+    ok = client.post("/api/auth/login", json={"email": colleague.user["email"], "password": PASSWORD})
+    assert ok.status_code == 200  # rekan satu IP tidak ikut terkunci
+
+
+def test_login_limit_still_stops_guessing_many_accounts_from_one_ip(client, make_company):
+    op = make_company()
+    for i in range(40):
+        assert client.post("/api/auth/login", json={"email": f"tebak-{i}@example.com", "password": "salah-sekali"}).status_code == 401
+    assert client.post("/api/auth/login", json={"email": op.user["email"], "password": PASSWORD}).status_code == 429

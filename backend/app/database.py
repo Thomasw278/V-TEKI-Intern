@@ -61,6 +61,7 @@ def migrate_legacy() -> list[str]:
     - users.company_id dibuat boleh NULL (akun admin & superadmin tidak terikat satu perusahaan)
     - peran lama (admin/operator/reviewer/viewer milik perusahaan) → "company"
     - audit_logs.company_id dibuat boleh NULL (perubahan global oleh superadmin)
+    - calculations.created_at & reporting_periods.data_changed_at berpresisi mikrodetik (dibandingkan satu sama lain)
     Tabel baru (company_doc_requirements, requirement_profiles, exception_requests, ...) dibuat oleh
     create_all dan kolom baru oleh ensure_columns; isinya diisi services.requirements.migrate_requirements.
     Aman dijalankan berulang kali.
@@ -86,4 +87,11 @@ def migrate_legacy() -> list[str]:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE audit_logs MODIFY company_id INT NULL"))
             done.append("audit_logs.company_id → NULL")
+    if engine.dialect.name in ("mysql", "mariadb"):
+        for table, column, null in (("calculations", "created_at", "NOT NULL"), ("reporting_periods", "data_changed_at", "NULL")):
+            col = next((c for c in insp.get_columns(table) if c["name"] == column), None) if insp.has_table(table) else None
+            if col and not getattr(col["type"], "fsp", None):
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table} MODIFY {column} DATETIME(6) {null}"))
+                done.append(f"{table}.{column} → DATETIME(6)")
     return done

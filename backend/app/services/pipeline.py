@@ -208,7 +208,7 @@ def process_document(doc_id: int, force_type: str | None = None) -> None:
         doc.layout = layout.preview()
         doc.page_count = len(layout.pages)
         run_extraction(db, doc, layout, force_type)
-        period = db.get(ReportingPeriod, doc.period_id)
+        period = db.get(ReportingPeriod, doc.period_id, with_for_update=True)  # kunci periode dulu, sama seperti unggah
         if period:
             period.data_changed_at = utcnow()
         db.commit()

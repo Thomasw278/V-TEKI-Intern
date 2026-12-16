@@ -19,12 +19,14 @@ from decimal import Decimal
 from sqlalchemy import (
     JSON, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint,
 )
-from sqlalchemy.dialects.mysql import LONGTEXT
+from sqlalchemy.dialects.mysql import DATETIME, LONGTEXT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
 
 NUM = Numeric(20, 6)
+# DATETIME MySQL bawaan hanya berpresisi detik; dipakai untuk waktu yang dibandingkan satu sama lain
+PRECISE = DateTime().with_variant(DATETIME(fsp=6), "mysql", "mariadb")
 
 
 def utcnow() -> datetime:
@@ -125,7 +127,7 @@ class ReportingPeriod(TimestampMixin, Base):
     year: Mapped[int] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(20), default="open")  # open | calculated | locked
     version: Mapped[int] = mapped_column(Integer, default=1)
-    data_changed_at: Mapped[datetime | None] = mapped_column(DateTime, default=utcnow)
+    data_changed_at: Mapped[datetime | None] = mapped_column(PRECISE, default=utcnow)
     locked_at: Mapped[datetime | None] = mapped_column(DateTime)
     locked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     # salinan status kebutuhan efektif saat dikunci ({kode: {status, reason, ...}}); perubahan status
@@ -298,6 +300,7 @@ class EmissionFactor(TimestampMixin, Base):
 class Calculation(TimestampMixin, Base):
     __tablename__ = "calculations"
     id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(PRECISE, default=utcnow)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
     period_id: Mapped[int] = mapped_column(ForeignKey("reporting_periods.id", ondelete="CASCADE"), index=True)
     version: Mapped[int] = mapped_column(Integer)

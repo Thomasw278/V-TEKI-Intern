@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -20,13 +22,20 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-def create_token(user_id: int, company_id: int | None, role: str) -> str:
+def password_stamp(hashed: str) -> str:
+    """Sidik pendek hash kata sandi untuk disimpan di token: berubah setiap kata sandi diganti, sehingga semua
+    token lama (perangkat lain, token yang bocor) tidak berlaku lagi."""
+    return hmac.new(get_settings().jwt_secret.encode(), hashed.encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def create_token(user_id: int, company_id: int | None, role: str, hashed: str) -> str:
     s = get_settings()
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "cid": company_id,
         "role": role,
+        "pwd": password_stamp(hashed),
         "iat": now,
         "exp": now + timedelta(hours=s.jwt_expire_hours),
     }

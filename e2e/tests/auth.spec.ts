@@ -67,3 +67,20 @@ test("registrasi: fasilitas Kebun mengirim jenis tanah yang tampil di layar", as
   expect((await sent).postDataJSON().facilities[0].soil_type).toBe("mineral");
   await page.waitForURL("**/dashboard");
 });
+
+test("ganti kata sandi: sesi ini tetap masuk, sesi lain berakhir", async ({ page, browser }) => {
+  const s = await seedSteel("empty");
+  const other = await (await browser.newContext()).newPage();
+  for (const p of [page, other]) await login(p, s.company);
+  await page.goto("/pengaturan#akun");
+  await page.getByLabel("Kata sandi saat ini").fill(PASSWORD);
+  await page.getByLabel("Kata sandi baru", { exact: true }).fill(`${PASSWORD}-x`);
+  await page.getByLabel("Ulangi kata sandi baru").fill(`${PASSWORD}-x`);
+  await page.getByRole("button", { name: /kata sandi/i }).last().click();
+  await expect(page.getByText("Kata sandi diganti")).toBeVisible();
+  await page.goto("/dokumen");
+  await expect(page).toHaveURL(/\/dokumen/);
+  await other.goto("/dokumen");
+  await expect(other).toHaveURL(/\/login/);
+  await other.context().close();
+});

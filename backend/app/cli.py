@@ -23,6 +23,7 @@ from . import models  # noqa: F401  (registrasi tabel)
 from .database import Base, SessionLocal, engine, ensure_columns, migrate_legacy
 from .models import User
 from .security import hash_password
+from .services import audit
 from .services.requirements import migrate_requirements
 from .services.setup import seed_document_types
 
@@ -79,6 +80,8 @@ def create_superadmin(args) -> None:
         u = User(company_id=None, name=args.name, email=args.email.lower(), role="superadmin",
                  password_hash=hash_password(_ask_password(args.password)))
         db.add(u)
+        db.flush()
+        audit.log(db, None, None, "user", u.id, "create", f"Membuat superadmin {u.name} <{u.email}> lewat CLI")
         db.commit()
         print(f"Superadmin dibuat: {u.name} <{u.email}> (id {u.id}). Masuk lewat halaman login yang sama,")
         print("lalu buat admin peninjau di menu Admin peninjau.")
@@ -99,6 +102,7 @@ def set_password(args) -> None:
     with SessionLocal() as db:
         u = _account(db, args.email)
         u.password_hash = hash_password(_ask_password(args.password))
+        audit.log(db, None, u.company_id, "user", u.id, "password", f"Kata sandi {u.email} diganti lewat CLI")
         db.commit()
         print(f"Kata sandi {u.email} diganti.")
 
@@ -111,6 +115,8 @@ def set_active(args, active: bool) -> None:
             if not others:
                 _fail("ini satu-satunya superadmin aktif; buat superadmin lain dulu agar sistem tetap bisa dikelola")
         u.is_active = active
+        audit.log(db, None, u.company_id, "user", u.id, "activate" if active else "deactivate",
+                  f"Akun {u.email} {'diaktifkan' if active else 'dinonaktifkan'} lewat CLI")
         db.commit()
         print(f"{u.email} {'diaktifkan' if active else 'dinonaktifkan'}.")
 

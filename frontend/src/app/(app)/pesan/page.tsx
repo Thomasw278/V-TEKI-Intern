@@ -10,6 +10,7 @@ import { Badge, Button, Dialog, Empty, ErrorBox, Loading, PageHead, useToast } f
 import { api, fetchBlob, uploadWithProgress } from "@/lib/api";
 import { bytes, initials, longDate, when } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { mergeMessages } from "@/lib/messages";
 import { useSession } from "@/lib/session";
 import type { ChatMessage, MessageAttachment, MessageChannel, MessageThread, ThreadDetail } from "@/lib/types";
 
@@ -126,8 +127,8 @@ function Pesan() {
       try {
         const d = await api<ThreadDetail>(`/api/messages/${cid}/${ch}?after=${full ? 0 : last}`);
         if (!alive) return;
-        if (d.messages.length) last = d.messages[d.messages.length - 1].id;
-        setThread((prev) => (full || !prev ? d : { ...d, messages: [...prev.messages, ...d.messages] }));
+        if (d.messages.length) last = Math.max(last, d.messages[d.messages.length - 1].id);
+        setThread((prev) => (full || !prev ? d : { ...d, messages: mergeMessages(prev.messages, d.messages) }));
         if (d.messages.length) loadThreads();
       } catch (e) {
         if (alive && full) setError(e);
@@ -191,7 +192,8 @@ function Pesan() {
     try {
       const m = await api<ChatMessage>(`/api/messages/${cid}/${ch}`, {
         body: { body: text.trim(), document_id: docRef?.id ?? null, attachment_ids: ready.map((x) => x.att!.id) } });
-      setThread((prev) => (prev ? { ...prev, messages: [...prev.messages, m] } : prev));
+      // percakapan bisa sudah diganti selama pesan dikirim: jangan tampilkan di percakapan lain
+      setThread((prev) => (prev && prev.company_id === cid && prev.channel === ch ? { ...prev, messages: mergeMessages(prev.messages, [m]) } : prev));
       pending.forEach((x) => x.preview && URL.revokeObjectURL(x.preview));
       setText("");
       setDocRef(null);

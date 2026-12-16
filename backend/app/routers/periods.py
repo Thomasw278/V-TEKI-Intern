@@ -162,7 +162,7 @@ def audit_trail(period_id: int, limit: int = 50, ctx: Ctx = Depends(company_ctx)
     get_period(period_id, ctx, db)
     rows = db.execute(
         select(AuditLog, User.name).join(User, User.id == AuditLog.user_id, isouter=True)
-        .where(AuditLog.company_id == ctx.company_id).order_by(AuditLog.id.desc()).limit(min(limit, 200))
+        .where(AuditLog.company_id == ctx.company_id).order_by(AuditLog.id.desc()).limit(max(1, min(limit, 200)))
     ).all()
     return [{"id": a.id, "user": n or "Sistem", "action": a.action, "entity": a.entity, "summary": a.summary,
              "reason": a.reason, "at": a.created_at.isoformat() if a.created_at else None} for a, n in rows]

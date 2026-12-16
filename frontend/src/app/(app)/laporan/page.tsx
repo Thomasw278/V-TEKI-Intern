@@ -131,7 +131,7 @@ export default function LaporanPage() {
                         {calc.excluded!.map((x) => (
                           <tr key={x.code}>
                             <td><b>{x.name}</b></td>
-                            <td className="small wrap">{x.reason || "—"}</td>
+                            <td className="small wrap" style={{ minWidth: 180 }}>{x.reason || "—"}</td>
                             <td className="small muted">{x.set_by || reqSourceLabel(x.source, t)}{x.set_at ? ` · ${when(x.set_at)}` : ""}</td>
                           </tr>
                         ))}

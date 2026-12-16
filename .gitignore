@@ -7,6 +7,7 @@ backend/.env
 backend/storage/*
 !backend/storage/.gitkeep
 .pytest_cache/
+.coverage
 
 # Node
 frontend/node_modules/

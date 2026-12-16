@@ -38,6 +38,8 @@ def list_reviewers(ctx: Ctx = Depends(company_ctx), db: Session = Depends(get_db
 def update_company(data: CompanyIn, ctx: Ctx = Depends(owner), db: Session = Depends(get_db)):
     c = db.get(Company, ctx.company_id)
     before = CompanyIn.model_validate(c, from_attributes=True).model_dump(mode="json")
+    if (data.gwp_set, data.allocation_method) != (c.gwp_set, c.allocation_method):
+        req.touch_open_periods(db, c.id)  # parameter bawaan kalkulasi berubah → hitung ulang
     for k, v in data.model_dump().items():
         setattr(c, k, v)
     audit.log(db, ctx.user, c.id, "company", c.id, "update", "Profil & parameter perusahaan diperbarui",
@@ -102,6 +104,7 @@ def add_product(data: ProductIn, ctx: Ctx = Depends(owner), db: Session = Depend
     db.add(p)
     db.flush()
     audit.log(db, ctx.user, ctx.company_id, "product", p.id, "create", f"Produk {p.code} ditambahkan")
+    req.touch_open_periods(db, ctx.company_id)  # produk = pembagi emisi → kalkulasi harus dihitung ulang
     db.commit()
     return p
 
@@ -119,6 +122,8 @@ def update_product(pid: int, data: ProductIn, ctx: Ctx = Depends(owner), db: Ses
     if data.code != p.code and db.scalar(select(Product.id).where(Product.company_id == ctx.company_id,
                                                                     Product.code == data.code)):
         raise HTTPException(status.HTTP_409_CONFLICT, f"Kode produk {data.code} sudah ada")
+    if any(getattr(p, k) != v for k, v in data.model_dump().items()):
+        req.touch_open_periods(db, ctx.company_id)
     for k, v in data.model_dump().items():
         setattr(p, k, v)
     audit.log(db, ctx.user, ctx.company_id, "product", p.id, "update", f"Produk {p.code} diperbarui")
@@ -132,6 +137,7 @@ def delete_product(pid: int, ctx: Ctx = Depends(owner), db: Session = Depends(ge
     if db.scalar(select(Product.id).where(Product.company_id == ctx.company_id).limit(2).offset(1)) is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Minimal harus ada satu produk untuk alokasi emisi")
     audit.log(db, ctx.user, ctx.company_id, "product", p.id, "delete", f"Produk {p.code} dihapus")
+    req.touch_open_periods(db, ctx.company_id)
     db.delete(p)
     db.commit()
     return Response(status_code=204)

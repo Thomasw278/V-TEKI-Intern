@@ -2,8 +2,10 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError, IntegrityError
 
 from . import models  # noqa: F401  (registrasi tabel)
 from .config import get_settings
@@ -68,6 +70,20 @@ app.add_middleware(
 for r in (auth.router, company.router, periods.router, documents.router, factors.router, admin.router, superadmin.router, public.router,
           messages.router):
     app.include_router(r)
+
+
+# Penolakan database atas masukan pengguna → 4xx yang jelas. Tanpa ini jawabannya 500 tanpa header CORS,
+# sehingga browser menampilkan "tidak bisa terhubung ke server".
+@app.exception_handler(IntegrityError)
+def _conflict(request: Request, exc: IntegrityError):
+    logging.getLogger(__name__).warning("Bentrok data di %s %s: %s", request.method, request.url.path, exc.orig)
+    return JSONResponse({"detail": "Data ini bentrok dengan data yang sudah tersimpan. Muat ulang halaman lalu coba lagi."}, 409)
+
+
+@app.exception_handler(DataError)
+def _out_of_range(request: Request, exc: DataError):
+    logging.getLogger(__name__).warning("Nilai ditolak database di %s %s: %s", request.method, request.url.path, exc.orig)
+    return JSONResponse({"detail": "Ada nilai yang terlalu besar atau terlalu panjang. Periksa lagi isian Anda."}, 422)
 
 
 @app.get("/api/health", tags=["sistem"])

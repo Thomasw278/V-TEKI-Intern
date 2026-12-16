@@ -188,14 +188,17 @@ def gates(db: Session, period: ReportingPeriod, user: User, specs: list[ReqSpec]
     critical = [i for i in issues if i.severity == "critical"]
     drafts = [c for c, ok in req.used_factors(approved, act.excluded, needed_default_factors(act, factors)).items() if not ok]
     waiting = sum(1 for d in docs if d.status == "validated")
+    # pembacaan di latar menulis field & data_changed_at; bila periode dikunci duluan, isinya berubah setelah terkunci
+    reading = sum(1 for d in docs if d.status in ("uploaded", "processing"))
     fresh = bool(calc and period.data_changed_at and calc.created_at and calc.created_at >= period.data_changed_at)
     return [
         {"key": "role", "name": "Dikunci oleh admin peninjau", "ok": user.role == "admin",
          "note": "Hanya admin yang ditugaskan untuk perusahaan ini yang dapat mengunci periode."},
         {"key": "documents", "name": "Dokumen wajib tervalidasi", "ok": len(complete) == len(required_ok),
          "note": f"{len(complete)} dari {len(required_ok)} kategori wajib tervalidasi."},
-        {"key": "reviewed", "name": "Semua pengajuan sudah ditinjau", "ok": waiting == 0,
-         "note": f"{waiting} dokumen menunggu persetujuan admin." if waiting else "Tidak ada dokumen yang menunggu."},
+        {"key": "reviewed", "name": "Semua pengajuan sudah ditinjau", "ok": waiting == 0 and reading == 0,
+         "note": f"{waiting} dokumen menunggu persetujuan admin." if waiting else
+         f"{reading} dokumen masih dibaca. Tunggu sampai selesai." if reading else "Tidak ada dokumen yang menunggu."},
         {"key": "critical", "name": "Tidak ada isu kritis", "ok": not critical,
          "note": f"{len(critical)} isu kritis terbuka." if critical else "0 isu kritis."},
         {"key": "factors", "name": "Faktor emisi disetujui", "ok": not drafts,

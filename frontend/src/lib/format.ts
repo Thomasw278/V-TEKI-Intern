@@ -106,7 +106,10 @@ export function reqSourceLabel(source: string | null | undefined, t: T): string 
   return t("Diatur superadmin", "Set by the superadmin");
 }
 
-/** Teks angka gaya Indonesia/Inggris → string desimal untuk API ("12.000" → "12000", "45,5" → "45.5"). */
+/**
+ * Angka ketikan pengguna → string desimal untuk API ("12.000" → "12000", "45,5" → "45.5").
+ * Ambigu (satu pemisah + tepat 3 digit) mengikuti bahasa antarmuka: "2,198" = 2.198 di ID, 2198 di EN.
+ */
 export function toDecimal(v: string): string | null {
   let s = (v || "").trim().replace(/\s/g, "");
   if (!s) return null;
@@ -114,12 +117,19 @@ export function toDecimal(v: string): string | null {
     s = s.lastIndexOf(",") > s.lastIndexOf(".") ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
   } else if (s.includes(",")) {
     const parts = s.split(",");
-    s = parts.length > 2 || (parts[1]?.length === 3 && parts[0] !== "0") ? s.replace(/,/g, "") : s.replace(",", ".");
+    s = parts.length > 2 || (getLang() === "en" && parts[1]?.length === 3 && parts[0] !== "0") ? s.replace(/,/g, "") : s.replace(",", ".");
   } else if (s.includes(".")) {
     const parts = s.split(".");
-    if (parts.length > 2 || (parts[1]?.length === 3 && parts[0] !== "0")) s = s.replace(/\./g, "");
+    if (parts.length > 2 || (getLang() === "id" && parts[1]?.length === 3 && parts[0] !== "0")) s = s.replace(/\./g, "");
   }
   return /^-?\d+(\.\d+)?$/.test(s) ? s : null;
+}
+
+/** Desimal dari API → isi awal formulir yang dibaca balik sama persis oleh toDecimal ("2.19800000" → "2,198"). */
+export function toInput(v: string | number | null | undefined): string {
+  if (v === null || v === undefined || v === "") return "";
+  const s = String(v).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+  return getLang() === "en" ? s : s.replace(".", ",");
 }
 
 /** "kanan+kiri+satuan" → "di kanan label · 3 cara sepakat". */

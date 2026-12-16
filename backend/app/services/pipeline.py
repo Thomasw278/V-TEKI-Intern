@@ -25,12 +25,19 @@ def pages_dir(doc: Document) -> Path:
     return p.parent / f"{p.name}.pages"
 
 
-def to_value(type_code: str, key: str, raw: str) -> tuple[str, Decimal | None]:
-    """Teks mentah → (value_text, value_num) sesuai tipe field."""
+_CANONICAL = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def to_value(type_code: str, key: str, raw: str, style: str | None = None) -> tuple[str, Decimal | None]:
+    """Teks → (value_text, value_num) sesuai tipe field.
+
+    `style` ("id"/"en") hanya untuk teks yang diketik pengguna. Tanpa `style`, teks berasal dari ekstraksi atau
+    database yang sudah baku (titik = desimal): "2.198" adalah 2,198, bukan 2198.
+    """
     dt = DOC_TYPE_BY_CODE.get(type_code)
     spec = dt.field(key) if dt else None
     if spec and spec.kind == "number":
-        num = parse_number(raw)
+        num = Decimal(raw) if style is None and _CANONICAL.fullmatch(raw) else parse_number(raw, style)
         if num is None:
             raise ValueError(f"'{raw}' bukan angka yang valid untuk {spec.label}")
         return format(num.normalize(), "f"), num

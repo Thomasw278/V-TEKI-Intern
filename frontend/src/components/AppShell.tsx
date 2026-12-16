@@ -343,8 +343,9 @@ function UserMenu({ onSignOut }: { onSignOut: () => void }) {
   }, [open]);
   return (
     <div className="menu" ref={ref}>
-      <button type="button" className="btn ghost icon" style={{ width: 40, padding: 0 }} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={t("Menu akun", "Account menu")}>
-        <UserAvatar name={user?.name} src={user?.avatar} size={32} />
+      <button type="button" className="btn ghost icon" style={{ width: 40, padding: 0 }} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="sr-only">{t("Menu akun", "Account menu")}</span>
+        <span aria-hidden="true"><UserAvatar name={user?.name} src={user?.avatar} size={32} /></span>
       </button>
       {open && (
         <div className="menu-pop" role="menu">

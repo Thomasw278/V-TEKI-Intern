@@ -19,7 +19,8 @@ class Settings(BaseSettings):
     # production → backend menolak berjalan dengan JWT secret bawaan atau yang terlalu pendek
     app_env: str = "development"
     # batas login gagal per email dan per alamat IP dalam jendela waktu (perlindungan tebak kata sandi)
-    login_max_failures: int = 8
+    login_max_failures: int = 8        # per email
+    login_max_failures_ip: int = 40    # per alamat IP
     login_window_minutes: int = 15
     jwt_expire_hours: int = 12
     storage_dir: Path = Path("./storage")

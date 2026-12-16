@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from .database import get_db
 from .models import AdminCompany, Document, ReportingPeriod, User
-from .security import decode_token
+from .security import decode_token, password_stamp
 
 bearer = HTTPBearer(auto_error=False)
 ROLES = ("company", "admin", "superadmin")
@@ -41,6 +41,8 @@ def current_user(
     user = db.get(User, int(payload["sub"]))
     if not user or not user.is_active or user.role not in ROLES:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Akun tidak aktif")
+    if payload.get("pwd") != password_stamp(user.password_hash):  # kata sandi diganti sesudah token dibuat
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sesi berakhir, silakan login ulang")
     return user
 
 
@@ -109,8 +111,10 @@ def ctx_roles(*roles: str) -> Callable[..., Ctx]:
 
 
 def get_period(period_id: int, ctx: Ctx, db: Session, for_write: bool = False) -> ReportingPeriod:
-    p = db.scalar(select(ReportingPeriod).where(
-        ReportingPeriod.id == period_id, ReportingPeriod.company_id == ctx.company_id))
+    """`for_write` mengunci baris periode sampai commit: penulis berjalan bergantian, sehingga tidak saling
+    deadlock di MySQL dan periode tidak bisa dikunci di tengah perubahan."""
+    q = select(ReportingPeriod).where(ReportingPeriod.id == period_id, ReportingPeriod.company_id == ctx.company_id)
+    p = db.scalar(q.with_for_update() if for_write else q)
     if not p:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Periode tidak ditemukan")
     if for_write and p.status == "locked":

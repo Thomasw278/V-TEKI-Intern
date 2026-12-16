@@ -251,7 +251,7 @@ def promote_attachment(att_id: int, data: PromoteIn, background: BackgroundTasks
         raise HTTPException(status.HTTP_409_CONFLICT, "Kirim pesannya dulu")
     if a.promoted_document_id:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Lampiran ini sudah menjadi dokumen #{a.promoted_document_id}")
-    period = db.scalar(select(ReportingPeriod).where(ReportingPeriod.id == data.period_id, ReportingPeriod.company_id == a.company_id))
+    period = db.scalar(select(ReportingPeriod).where(ReportingPeriod.id == data.period_id, ReportingPeriod.company_id == a.company_id).with_for_update())
     if not period:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Periode tidak ditemukan")
     if period.status == "locked":

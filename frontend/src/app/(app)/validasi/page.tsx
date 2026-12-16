@@ -99,10 +99,10 @@ export default function ReviewQueue() {
             "Make sure the figures the system read match the document, then submit them to the reviewer. Documents returned by the reviewer appear first.")} />
 
       <div className="segmented" role="tablist" aria-label={t("Tampilan", "View")} style={{ alignSelf: "flex-start" }}>
-        <button role="tab" aria-selected={view === "todo"} aria-pressed={view === "todo"} onClick={() => setView("todo")}>
+        <button role="tab" aria-selected={view === "todo"} onClick={() => setView("todo")}>
           {isAdmin ? t("Menunggu persetujuan", "Awaiting approval") : t("Perlu diperiksa", "To check")} ({groups.todo.length})
         </button>
-        <button role="tab" aria-selected={view === "done"} aria-pressed={view === "done"} onClick={() => setView("done")}>
+        <button role="tab" aria-selected={view === "done"} onClick={() => setView("done")}>
           {isAdmin ? t("Sudah ditinjau", "Reviewed") : t("Sudah diajukan", "Submitted")} ({groups.done.length})
         </button>
       </div>

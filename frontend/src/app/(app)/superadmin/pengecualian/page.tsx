@@ -48,7 +48,7 @@ export default function ExceptionsPage() {
         description={t("Perusahaan mengajukan bila tidak punya kegiatan atau dokumen tertentu. Menyetujui mengubah status kebutuhan untuk periode yang masih terbuka.",
           "Companies ask when they do not have a given activity or document. Approving changes the requirement status for periods that are still open.")} />
       <div className="segmented" role="tablist" aria-label={t("Status permintaan", "Request status")} style={{ alignSelf: "flex-start" }}>
-        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>
 
       {loading && !data ? <Loading rows={1} /> : error ? <ErrorBox error={error} onRetry={() => reload()} /> : !data?.length ? (

@@ -78,7 +78,7 @@ export default function CatalogPage() {
         onChange={(v) => { if (v !== x.default_status) { setReason(""); setDef({ x, to: v }); } }} />
       <div className="rm-meta inline" style={{ justifyContent: "space-between" }}>
         <span>{t(`${x.overrides} perusahaan diatur khusus`, `${x.overrides} companies with their own setting`)}</span>
-        <Button size="sm" variant="ghost" onClick={() => setEdit({ ...x })} aria-label={t(`Ubah ${x.name}`, `Edit ${x.name}`)}>{x.builtin ? t("Ubah deskripsi", "Edit description") : t("Ubah", "Edit")}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setEdit({ ...x })} aria-label={x.builtin ? t(`Ubah deskripsi ${x.name}`, `Edit description ${x.name}`) : t(`Ubah ${x.name}`, `Edit ${x.name}`)}>{x.builtin ? t("Ubah deskripsi", "Edit description") : t("Ubah", "Edit")}</Button>
       </div>
     </div>
   );

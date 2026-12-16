@@ -1,5 +1,6 @@
 import { expect, request, test, type Page } from "@playwright/test";
 import { API, login, PASSWORD, seedSteel, sectorFiles } from "./helpers";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const PDF = sectorFiles("baja")[0];
@@ -54,4 +55,28 @@ test("pesan lawan bicara yang masuk bersamaan tetap tampil, sekali, dan beruruta
   await box.press("Enter");
   await polls(page, 2);
   await expect(log.locator(".bubble-text")).toHaveText(["Dari perusahaan", "Dari admin"]);
+});
+
+test("penerima bisa membuka PDF dan gambar yang dikirim", async ({ page }) => {
+  const s = await seedSteel("empty");
+  const { ctx, headers } = await asCompany(s.company);
+  const ids: number[] = [];
+  for (const [name, mimeType, buffer] of [["tagihan.pdf", "application/pdf", readFileSync(PDF)], ["meter.png", "image/png", await page.screenshot()]] as const) {
+    const r = await ctx.post(`/api/messages/${s.companyId}/review/attachments`, { headers, multipart: { files: { name, mimeType, buffer } } });
+    ids.push((await r.json())[0].id);
+  }
+  expect((await ctx.post(`/api/messages/${s.companyId}/review`, { headers, data: { attachment_ids: ids } })).status()).toBe(201);
+  await ctx.dispose();
+
+  await login(page, s.reviewer);
+  await page.goto(`/pesan?c=${s.companyId}&ch=review`);
+  const log = page.getByRole("log");
+  const img = log.getByRole("img", { name: "meter.png" });
+  await expect(img).toBeVisible();
+  expect(await img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  const file = page.waitForResponse((r) => r.url().endsWith(`/attachments/${ids[0]}`) && r.request().method() === "GET");
+  const tab = page.context().waitForEvent("page");
+  await log.getByRole("button", { name: "Buka" }).click();
+  expect((await file).status()).toBe(200);
+  await tab;
 });

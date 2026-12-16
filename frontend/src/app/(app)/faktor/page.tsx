@@ -4,7 +4,7 @@ import { Fragment, useState } from "react";
 import { IconPlus } from "@/components/Icons";
 import { Badge, Button, Dialog, ErrorBox, Loading, PageHead, useLoad, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
-import { sig, toDecimal, when } from "@/lib/format";
+import { sig, toDecimal, toInput, when } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import type { Factor } from "@/lib/types";
@@ -112,7 +112,7 @@ export default function FaktorPage() {
                   </td>
                   {isAdmin && (
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                      <Button size="sm" variant="ghost" onClick={() => { setEditing(f); setForm({ value: f.value, source: f.source }); }}>{t("Ubah", "Edit")}</Button>
+                      <Button size="sm" variant="ghost" onClick={() => { setEditing(f); setForm({ value: toInput(f.value), source: f.source }); }}>{t("Ubah", "Edit")}</Button>
                       {f.status === "draft" && <Button size="sm" variant="primary" loading={busy === f.id} onClick={() => approve(f)}>{t("Setujui", "Approve")}</Button>}
                       {isCountryDefault(f.code) && <Button size="sm" variant="ghost" loading={busy === -f.id} onClick={() => remove(f)}>{t("Hapus", "Delete")}</Button>}
                     </td>

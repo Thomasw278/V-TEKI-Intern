@@ -5,7 +5,7 @@ import Link from "next/link";
 import { IconPlus, IconTrash } from "@/components/Icons";
 import { Badge, Button, ErrorBox, Loading, useLoad, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
-import { num, toDecimal } from "@/lib/format";
+import { num, toDecimal, toInput } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { CarbonPriceEntry, CbamInfo, CbamVerification } from "@/lib/types";
 
@@ -25,6 +25,8 @@ function preview(e: CarbonPriceEntry): { eff: number; paid: number } | null {
   const eff = Math.max(price - rebate, 0) / fx;
   return { eff, paid: eff * cov };
 }
+
+const NUMERIC = new Set(["price_per_t", "rebate_per_t", "fx_per_eur", "covered_t"]);
 
 /**
  * Data CBAM periode yang tidak berasal dari dokumen aktivitas (Reg. (EU) 2023/956):
@@ -47,9 +49,9 @@ export function CbamDataPanel({ periodId, onSaved }: { periodId: number; onSaved
     if (!data) return;
     setVer({ ...data.verification, status: data.verification.status ?? "unverified" });
     setCpStatus(data.carbon_price.status ?? "unset");
-    setCertPrice(data.certificate?.price_eur == null ? "" : String(data.certificate.price_eur));
-    setCertShare(data.certificate?.obligation_share == null ? "" : String(Number(data.certificate.obligation_share) * 100));
-    setEntries((data.carbon_price.entries ?? []).map((e) => ({ ...EMPTY_ENTRY, ...Object.fromEntries(Object.entries(e).map(([k, v]) => [k, v == null ? "" : String(v)])) } as CarbonPriceEntry)));
+    setCertPrice(data.certificate?.price_eur == null ? "" : toInput(data.certificate.price_eur));
+    setCertShare(data.certificate?.obligation_share == null ? "" : toInput(Number((Number(data.certificate.obligation_share) * 100).toFixed(6))));
+    setEntries((data.carbon_price.entries ?? []).map((e) => ({ ...EMPTY_ENTRY, ...Object.fromEntries(Object.entries(e).map(([k, v]) => [k, v == null ? "" : NUMERIC.has(k) ? toInput(String(v)) : String(v)])) } as CarbonPriceEntry)));
   }, [data]);
 
   if (loading && !data) return <Loading rows={1} />;

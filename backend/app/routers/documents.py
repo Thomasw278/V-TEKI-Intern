@@ -2,6 +2,8 @@ import hashlib
 import mimetypes
 import re
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from fastapi import (
@@ -11,6 +13,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import i18n
 from ..config import get_settings
 from ..core.catalog import DOC_TYPE_BY_CODE
 from ..core.layout import IMAGE_EXT, _register_heif
@@ -51,6 +54,18 @@ def _safe_name(name: str) -> str:
     return base or "berkas"
 
 
+@contextmanager
+def _remove_files_on_error() -> Iterator[list[Path]]:
+    """Unggahan bersifat semua-atau-tidak: bila satu berkas ditolak, berkas yang terlanjur ditulis ikut dihapus."""
+    written: list[Path] = []
+    try:
+        yield written
+    except BaseException:
+        for p in written:
+            p.unlink(missing_ok=True)
+        raise
+
+
 @router.post("/api/periods/{period_id}/documents", response_model=list[DocumentOut], status_code=201)
 async def upload_documents(
     period_id: int,
@@ -70,39 +85,41 @@ async def upload_documents(
     folder = Path(settings.storage_dir) / str(ctx.company_id) / str(period.id)
     folder.mkdir(parents=True, exist_ok=True)
     created: list[Document] = []
-    for up in files:
-        ext = Path(up.filename or "").suffix.lower()
-        if ext not in ALLOWED:
-            raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"Format {ext or '?'} tidak didukung: {up.filename}")
-        data = await up.read()
-        if len(data) > settings.max_upload_mb * 1024 * 1024:
-            raise HTTPException(413, f"{up.filename} melebihi {settings.max_upload_mb} MB")
-        digest = hashlib.sha256(data).hexdigest()
-        dup = db.scalar(select(Document).where(Document.period_id == period.id, Document.sha256 == digest))
-        if dup and (dup.status in ("failed", "uploaded", "processing") or (dup.status == "needs_review" and not dup.fields)):
-            # berkas yang sama pernah gagal/kosong dibaca → baca ulang dokumen lama, jangan ditolak
-            dup.status, dup.error = "uploaded", None
-            if type_code:
-                dup.type_code = type_code
-            audit.log(db, ctx.user, ctx.company_id, "document", dup.id, "reprocess", f"Membaca ulang {dup.original_name}")
-            created.append(dup)
-            continue
-        if dup:
-            raise HTTPException(status.HTTP_409_CONFLICT, f"{up.filename} sama persis dengan dokumen #{dup.id} ({dup.original_name})")
-        path = folder / f"{uuid.uuid4().hex[:12]}_{_safe_name(up.filename or 'berkas')}"
-        path.write_bytes(data)
-        doc = Document(
-            company_id=ctx.company_id, period_id=period.id, facility_id=facility_id, type_code=type_code,
-            original_name=(up.filename or path.name)[:255], stored_path=str(path),
-            mime=up.content_type or mimetypes.guess_type(path.name)[0], size_bytes=len(data), sha256=digest,
-            status="uploaded", uploaded_by=ctx.user.id,
-        )
-        db.add(doc)
-        db.flush()
-        audit.log(db, ctx.user, ctx.company_id, "document", doc.id, "upload", f"Mengunggah {doc.original_name}")
-        created.append(doc)
-    mark_changed(period)
-    db.commit()
+    with _remove_files_on_error() as written:
+        for up in files:
+            ext = Path(up.filename or "").suffix.lower()
+            if ext not in ALLOWED:
+                raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"Format {ext or '?'} tidak didukung: {up.filename}")
+            data = await up.read()
+            if len(data) > settings.max_upload_mb * 1024 * 1024:
+                raise HTTPException(413, f"{up.filename} melebihi {settings.max_upload_mb} MB")
+            digest = hashlib.sha256(data).hexdigest()
+            dup = db.scalar(select(Document).where(Document.period_id == period.id, Document.sha256 == digest))
+            if dup and (dup.status in ("failed", "uploaded", "processing") or (dup.status == "needs_review" and not dup.fields)):
+                # berkas yang sama pernah gagal/kosong dibaca → baca ulang dokumen lama, jangan ditolak
+                dup.status, dup.error = "uploaded", None
+                if type_code:
+                    dup.type_code = type_code
+                audit.log(db, ctx.user, ctx.company_id, "document", dup.id, "reprocess", f"Membaca ulang {dup.original_name}")
+                created.append(dup)
+                continue
+            if dup:
+                raise HTTPException(status.HTTP_409_CONFLICT, f"{up.filename} sama persis dengan dokumen #{dup.id} ({dup.original_name})")
+            path = folder / f"{uuid.uuid4().hex[:12]}_{_safe_name(up.filename or 'berkas')}"
+            written.append(path)
+            path.write_bytes(data)
+            doc = Document(
+                company_id=ctx.company_id, period_id=period.id, facility_id=facility_id, type_code=type_code,
+                original_name=(up.filename or path.name)[:255], stored_path=str(path),
+                mime=up.content_type or mimetypes.guess_type(path.name)[0], size_bytes=len(data), sha256=digest,
+                status="uploaded", uploaded_by=ctx.user.id,
+            )
+            db.add(doc)
+            db.flush()
+            audit.log(db, ctx.user, ctx.company_id, "document", doc.id, "upload", f"Mengunggah {doc.original_name}")
+            created.append(doc)
+        mark_changed(period)
+        db.commit()
     for doc in created:
         background.add_task(process_document, doc.id)
     return created
@@ -253,7 +270,7 @@ def update_field(doc_id: int, field_id: int, data: FieldUpdate, ctx: Ctx = Depen
     f = next((x for x in doc.fields if x.id == field_id), None)
     if not f:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Field tidak ditemukan")
-    alt = None
+    alt, style = None, None
     if data.alt_index is not None:
         alts = f.alternatives or []
         if data.alt_index >= len(alts):
@@ -261,11 +278,11 @@ def update_field(doc_id: int, field_id: int, data: FieldUpdate, ctx: Ctx = Depen
         alt = alts[data.alt_index]
         raw = str(alt.get("value", ""))
     elif data.value is not None:
-        raw = data.value
+        raw, style = data.value, i18n.LANG.get()
     else:
         raw = f.value_text or ""
     try:
-        vtext, vnum = to_value(doc.type_code or "", f.key, raw)
+        vtext, vnum = to_value(doc.type_code or "", f.key, raw, style)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     before = {"value": f.value_text}
@@ -305,7 +322,7 @@ def add_field(doc_id: int, data: FieldCreate, ctx: Ctx = Depends(editors), db: S
     if any(f.key == data.key and (f.item or 0) == data.item for f in doc.fields):
         raise HTTPException(status.HTTP_409_CONFLICT, "Field sudah ada, ubah nilainya saja")
     try:
-        vtext, vnum = to_value(doc.type_code, data.key, data.value)
+        vtext, vnum = to_value(doc.type_code, data.key, data.value, i18n.LANG.get())
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     doc.fields.append(ExtractedField(item=data.item, key=spec.key, label=spec.label, value_text=vtext, value_num=vnum,

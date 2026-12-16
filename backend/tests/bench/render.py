@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import random
 import re
 import zipfile
@@ -12,8 +13,21 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from .corpus import DocSpec
 
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-FONT_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+def _font(*candidates: str) -> str:
+    """Font pertama yang ada di mesin ini (Linux, Windows, macOS); bisa dipaksa lewat BENCH_FONT_DIR."""
+    roots = [Path(d) for d in (os.environ.get("BENCH_FONT_DIR"), "/usr/share/fonts/truetype/dejavu",
+                               os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
+                               "/System/Library/Fonts/Supplemental", "/Library/Fonts") if d]
+    for name in candidates:
+        for root in roots:
+            if (root / name).exists():
+                return str(root / name)
+    return str(Path("/usr/share/fonts/truetype/dejavu") / candidates[0])
+
+
+FONT = _font("DejaVuSans.ttf", "arial.ttf", "Arial.ttf")
+FONT_B = _font("DejaVuSans-Bold.ttf", "arialbd.ttf", "Arial Bold.ttf")
 NUM_CELL = re.compile(r"^\d{1,3}(?:\.\d{3})*(?:,\d+)?$|^\d+(?:,\d+)?$")
 
 

@@ -10,7 +10,7 @@ import { toDecimal } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 
-type Fac = { name: string; type: "kebun" | "pabrik" | "gudang"; size: string; soil_type: "" | "mineral" | "gambut" | "campuran" };
+type Fac = { name: string; type: "kebun" | "pabrik" | "gudang"; size: string; soil_type: "mineral" | "gambut" | "campuran" };
 type Prod = { code: string; name: string; cn_code: string; price_per_kg: string };
 
 import { COMPANY_SECTORS } from "@/lib/sectors";
@@ -27,7 +27,7 @@ export default function RegisterPage() {
 
   const [company, setCompany] = useState({ name: "", legal_id: "", sector: COMPANY_SECTORS[0][0], address: "", province: "", city: "", postal_code: "", phone: "" });
   const [facs, setFacs] = useState<Fac[]>([
-    { name: "", type: "pabrik", size: "", soil_type: "" },
+    { name: "", type: "pabrik", size: "", soil_type: "mineral" },
   ]);
   const [prods, setProds] = useState<Prod[]>([
     { code: "HRC", name: "Hot rolled coil", cn_code: "7208 51 20", price_per_kg: "" },
@@ -113,7 +113,7 @@ export default function RegisterPage() {
       await register({
         company: { ...company, legal_id: company.legal_id || null, postal_code: company.postal_code || null, phone: company.phone || null, ...params },
         facilities: facs.map((f) => ({
-          name: f.name.trim(), type: f.type, soil_type: f.soil_type || null,
+          name: f.name.trim(), type: f.type, soil_type: f.type === "kebun" ? f.soil_type : null,
           area_ha: f.type === "kebun" ? toDecimal(f.size) : null,
           capacity_tph: f.type === "pabrik" ? toDecimal(f.size) : null,
         })),
@@ -223,7 +223,7 @@ export default function RegisterPage() {
                   </div>
                 </div>
               ))}
-              <Button size="sm" variant="ghost" style={{ marginTop: 10 }} onClick={() => setFacs((xs) => [...xs, { name: "", type: "pabrik", size: "", soil_type: "" }])}>
+              <Button size="sm" variant="ghost" style={{ marginTop: 10 }} onClick={() => setFacs((xs) => [...xs, { name: "", type: "pabrik", size: "", soil_type: "mineral" }])}>
                 <IconPlus size={15} />{t("Tambah fasilitas", "Add facility")}
               </Button>
             </div>

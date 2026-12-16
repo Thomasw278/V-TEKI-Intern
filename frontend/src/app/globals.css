@@ -434,6 +434,9 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; font-variant-numeric:
   .table.cards td.primary { display: block; text-align: left; font-size: 15px; padding-bottom: 6px; }
   .table.cards td.primary::before { content: none; }
   .table.cards td:empty { display: none; }
+  .table.cards td.fx-src { flex-wrap: wrap; }
+  .table.cards td.fx-src .wrap { flex: 1 1 60%; }
+  .table.cards td.fx-src .fx-action { flex: 1 1 100%; }
   .table.cards tr.group td { justify-content: flex-start; }
   .table.cards tr.group td::before { content: none; }
 }

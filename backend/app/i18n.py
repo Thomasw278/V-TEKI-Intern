@@ -115,6 +115,10 @@ EXACT: dict[str, str] = {
     "Dokumen wajib tervalidasi": "Required documents validated",
     "Semua pengajuan sudah ditinjau": "All submissions reviewed",
     "Tidak ada dokumen yang menunggu.": "No documents waiting.",
+    "Data ini bentrok dengan data yang sudah tersimpan. Muat ulang halaman lalu coba lagi.":
+        "This conflicts with data that is already saved. Reload the page and try again.",
+    "Ada nilai yang terlalu besar atau terlalu panjang. Periksa lagi isian Anda.":
+        "A value is too large or too long. Check your input.",
     "Tidak ada isu kritis": "No critical issues", "0 isu kritis.": "0 critical issues.",
     "Faktor emisi disetujui": "Emission factors approved", "Semua faktor disetujui.": "All factors approved.",
     "Kalkulasi terbaru": "Calculation is up to date",
@@ -389,6 +393,7 @@ _P: list[tuple] = [
     (r"(\d+) dokumen dikembalikan admin", r"\1 documents returned by the reviewer"),
     (r"(\d+) dokumen menunggu persetujuan admin", r"\1 documents awaiting approval"),
     (r"(\d+) dokumen menunggu persetujuan admin\.", r"\1 documents are awaiting approval."),
+    (r"(\d+) dokumen masih dibaca\. Tunggu sampai selesai\.", r"\1 documents are still being read. Wait until they finish."),
     (r"Tagihan listrik (\d+) dari 12 bulan", r"Electricity bills for \1 of 12 months"),
     (r"Bulan belum ada: (.+)", lambda m: "Missing months: " + m[1].replace("Mei", "May").replace("Agu", "Aug")
      .replace("Okt", "Oct").replace("Des", "Dec")),

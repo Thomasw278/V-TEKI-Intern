@@ -1,0 +1,16 @@
+{
+  "name": "karbonlens-e2e",
+  "private": true,
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.61.1",
+    "@types/node": "22.20.8"
+  },
+  "overrides": {
+    "playwright-core": "1.61.1"
+  }
+}

@@ -131,9 +131,9 @@ export function CbamPanel({ cbam, footprint }: { cbam: CbamResult; footprint: nu
       </details>
 
       {!!cbam.warnings?.length && (
-        <ul className="cb-notes cb-warn" role="alert">
+        <div role="alert"><ul className="cb-notes cb-warn">
           {cbam.warnings.map((w) => <li key={w}>{w}</li>)}
-        </ul>
+        </ul></div>
       )}
 
       <ul className="cb-notes">

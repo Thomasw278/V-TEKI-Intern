@@ -72,7 +72,7 @@ export default function AuditPage() {
         <Empty icon={<IconHistory />} title={t("Tidak ada catatan yang cocok", "No matching entries")} />
       ) : (
         <section className="panel flush" aria-label={t("Catatan audit", "Audit entries")}>
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t("Tabel log audit", "Audit log table")}>
             <table className="table cards">
               <thead><tr><th>{t("Perubahan", "Change")}</th><th>{t("Waktu", "Time")}</th><th>{t("Perusahaan", "Company")}</th><th>{t("Pelaku", "Actor")}</th><th>{t("Alasan", "Reason")}</th></tr></thead>
               <tbody>

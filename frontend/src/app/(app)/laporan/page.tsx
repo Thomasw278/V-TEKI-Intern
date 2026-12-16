@@ -110,7 +110,7 @@ export default function LaporanPage() {
                 <dt>{t("Alokasi", "Allocation")}</dt><dd>{calc.allocation_method === "economic" ? t("Nilai jual", "Economic value") : t("Massa", "Mass")}</dd>
                 <dt>{t("Total emisi", "Total emissions")}</dt><dd>{num(calc.total_t)} t CO₂e</dd>
               </dl>
-              <div className="table-wrap">
+              <div className="table-wrap" tabIndex={0} role="region" aria-label={t("SEE per produk", "SEE per product")}>
                 <table className="table">
                   <thead><tr><th>{t("Produk", "Product")}</th><th className="num">{t("Ton", "Tonnes")}</th><th className="num">SEE {t("langsung", "direct")}</th><th className="num">SEE {t("tdk langsung", "indirect")}</th><th className="num">SEE total</th></tr></thead>
                   <tbody>
@@ -124,7 +124,7 @@ export default function LaporanPage() {
               {(calc.excluded ?? []).length > 0 && (
                 <div className="stack tight">
                   <b className="small">{t("Kategori yang dikecualikan", "Excluded categories")}</b>
-                  <div className="table-wrap">
+                  <div className="table-wrap" tabIndex={0} role="region" aria-label={t("Kategori yang dikecualikan", "Excluded categories")}>
                     <table className="table">
                       <thead><tr><th>{t("Kategori", "Category")}</th><th>{t("Alasan", "Reason")}</th><th>{t("Ditetapkan oleh", "Set by")}</th></tr></thead>
                       <tbody>

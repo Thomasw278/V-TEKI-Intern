@@ -230,7 +230,7 @@ export default function DashboardPage() {
             {!calc ? (
               <Empty title={t("Belum ada kalkulasi", "No calculation yet")}>{t("Komposisi muncul setelah kalkulasi pertama.", "The composition appears after the first calculation.")}</Empty>
             ) : tab === "src" || !cbam ? (
-              <ul className="dx-bars" role="tabpanel">
+              <div role="tabpanel"><ul className="dx-bars">
                 {lines.map((l) => (
                   <li key={l.key}>
                     <span className="track">
@@ -241,7 +241,7 @@ export default function DashboardPage() {
                     <span className="p">{num(share(l.value_t), 1)}%</span>
                   </li>
                 ))}
-              </ul>
+              </ul></div>
             ) : (
               <div role="tabpanel">
                 <div className="dx-compare">

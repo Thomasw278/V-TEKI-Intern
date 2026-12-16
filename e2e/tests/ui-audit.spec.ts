@@ -18,7 +18,7 @@ const SUPER = ["/superadmin", "/superadmin/perusahaan", "/superadmin/perusahaan/
 
 async function audit(page: Page, who: string, urls: string[]) {
   const problems = watch(page);
-  const overflow: string[] = [], browser: string[] = [];
+  const overflow: string[] = [], browser: string[] = [], a11y: string[] = [];
   for (const url of urls) {
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
@@ -55,11 +55,13 @@ async function audit(page: Page, who: string, urls: string[]) {
       report.push({ who, url, width, ...layout, browser: errs, file,
         axe: axe?.violations.map((v) => ({ id: v.id, impact: v.impact, n: v.nodes.length, sample: v.nodes.slice(0, 3).map((n) => `${n.target.join(" ")} :: ${n.any[0]?.message ?? n.all[0]?.message ?? ""}`) })) });
       if (layout.scrollWidth > layout.clientWidth) overflow.push(`${url} @${width}: ${layout.scrollWidth} > ${layout.clientWidth} ${layout.outside[0] ?? ""}`);
+      a11y.push(...(axe?.violations ?? []).map((v) => `${url} @${width}: ${v.id} x${v.nodes.length} ${v.nodes[0].target.join(" ")}`));
       browser.push(...errs.map((e) => `${url} @${width}: ${e}`));
     }
   }
   expect.soft(overflow, "overflow horizontal").toEqual([]);
   expect.soft(browser, "error browser").toEqual([]);
+  expect.soft(a11y, "pelanggaran WCAG 2.1 A/AA").toEqual([]);
 }
 
 test.beforeAll(() => { mkdirSync(OUT, { recursive: true }); });

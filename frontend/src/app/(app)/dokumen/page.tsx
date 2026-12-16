@@ -164,8 +164,8 @@ export default function DokumenPage() {
 
       <div className="inline" style={{ justifyContent: "space-between" }}>
         <div className="segmented" role="tablist" aria-label={t("Tampilan", "View")}>
-          <button role="tab" aria-pressed={tab === "req"} aria-selected={tab === "req"} onClick={() => setTab("req")}>{t("Kebutuhan", "Requirements")}</button>
-          <button role="tab" aria-pressed={tab === "docs"} aria-selected={tab === "docs"} onClick={() => setTab("docs")}>{t("Semua dokumen", "All documents")} ({list.length})</button>
+          <button role="tab" aria-selected={tab === "req"} onClick={() => setTab("req")}>{t("Kebutuhan", "Requirements")}</button>
+          <button role="tab" aria-selected={tab === "docs"} onClick={() => setTab("docs")}>{t("Semua dokumen", "All documents")} ({list.length})</button>
         </div>
         {tab === "req" ? (
           <div className="segmented" role="group" aria-label={t("Saring kategori", "Filter categories")}>

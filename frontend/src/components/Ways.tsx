@@ -20,7 +20,7 @@ const ways = (t: T): Way[] => [
       <div className="rowx"><span className="lbl">No. faktur</span><span>INV/SOL/0921</span></div>
       <div className="rowx"><span className="lbl">Jenis BBM</span><span>Biosolar B40</span></div>
       <div className="rowx"><L>Volume diserahkan</L><span style={{ flex: 1, borderBottom: "1px dotted #b8bcc2", margin: "0 8px 4px" }} /><V>16.000 L</V></div>
-      <div className="rowx"><span className="lbl">Harga satuan</span><span>Rp [HARGA]</span></div>
+      <div className="rowx"><span className="lbl">Harga satuan</span><span>Rp 12.750</span></div>
     </>),
   },
   {
